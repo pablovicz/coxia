@@ -40,6 +40,8 @@ export interface CommandResult {
 const CONFIRM_TTL_MS = 10 * 60_000;
 const YES = /^(sim|s|confirmo|confirmar|confirma|pode|pode sim|ok|isso)[.!\s]*$/i;
 const NO = /^(n[aã]o|n|deixa|esquece|cancelar n[aã]o)[.!\s]*$/i;
+/** "Sim" que chega até 2 min depois de uma confirmação resolvida é repetição, não pedido novo. */
+const RECENTLY_RESOLVED_MS = 2 * 60_000;
 const MIN_CONFIDENCE = 0.5;
 
 const HELP =
@@ -303,7 +305,20 @@ export class CommandService {
       where: { conversationId: ctx.conversationId, status: 'pending' },
       orderBy: { createdAt: 'desc' },
     });
-    if (!pending) return null;
+    if (!pending) {
+      // "Sim" repetido (ou duas réplicas ao mesmo tempo): a confirmação acabou de ser resolvida
+      // por outra mensagem. Não vira um pedido novo para a IA.
+      const recent = await this.db.pendingAction.findFirst({
+        where: {
+          conversationId: ctx.conversationId,
+          requestedByPhone: ctx.senderPhone,
+          status: { in: ['confirmed', 'cancelled'] },
+          resolvedAt: { gte: new Date(now.getTime() - RECENTLY_RESOLVED_MS) },
+        },
+        select: { id: true },
+      });
+      return recent ? { reply: null, action: 'pending_already_resolved' } : null;
+    }
     // Só quem pediu pode confirmar.
     if (pending.requestedByPhone !== ctx.senderPhone) return null;
     if (pending.expiresAt < now) {
