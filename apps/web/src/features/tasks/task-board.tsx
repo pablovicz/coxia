@@ -153,7 +153,8 @@ export function ProjectTasksCard({ projectId }: { projectId: string }) {
           <CardTitle>Tarefas</CardTitle>
           <CardDescription>
             O que falta fazer no projeto.{' '}
-            <Link className="text-primary underline-offset-4 hover:underline" to={`/tarefas?projeto=${projectId}`}>
+            {/* -my-3 + min-h-11: alvo de toque de 44px sem aumentar a linha. */}
+            <Link className="-my-3 inline-flex min-h-11 items-center text-primary underline-offset-4 hover:underline" to={`/tarefas?projeto=${projectId}`}>
               Ver em Tarefas
             </Link>
           </CardDescription>
@@ -214,11 +215,12 @@ function TaskFiltersBar({ filters: f, onChange, hideProject }: { filters: TaskFi
           </option>
         ))}
       </Select>
-      <div className="flex items-center gap-2 text-sm text-muted-foreground" role="group" aria-label="Período">
+      {/* No celular, o período ocupa a linha toda e as datas dividem a largura (sem rolagem lateral). */}
+      <div className="flex w-full items-center gap-2 text-sm text-muted-foreground sm:w-auto" role="group" aria-label="Período">
         <span className="shrink-0">De</span>
-        <Input type="date" className="w-auto" aria-label="Data inicial" value={f.from ?? ''} onChange={(e) => onChange({ from: e.target.value || undefined })} />
+        <Input type="date" className="min-w-0 flex-1 sm:w-auto sm:flex-none" aria-label="Data inicial" value={f.from ?? ''} onChange={(e) => onChange({ from: e.target.value || undefined })} />
         <span className="shrink-0">até</span>
-        <Input type="date" className="w-auto" aria-label="Data final" value={f.to ?? ''} onChange={(e) => onChange({ to: e.target.value || undefined })} />
+        <Input type="date" className="min-w-0 flex-1 sm:w-auto sm:flex-none" aria-label="Data final" value={f.to ?? ''} onChange={(e) => onChange({ to: e.target.value || undefined })} />
       </div>
       {active ? (
         <Button

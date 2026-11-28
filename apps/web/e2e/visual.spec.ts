@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 /**
  * Golden visual + interação. A API é simulada (http://api.mock) para resultados determinísticos;
@@ -521,6 +521,122 @@ const PROJECT_CLOSED = {
   summaries: [{ id: 'sum1', kind: 'closing', content: CLOSING_REPORT, generatedAt: '2026-10-20T21:00:00Z' }],
 };
 
+// Tarefas do projeto XPO no módulo de Tarefas (o encerramento conta as abertas).
+const teamTask = (id: string, title: string, status: 'pending' | 'in_progress' | 'done', complexity: 'low' | 'medium' | 'high' = 'medium') => ({
+  id,
+  title,
+  description: null,
+  complexity,
+  status,
+  project: { id: 'p1', title: 'XPO' },
+  completedOn: status === 'done' ? '2026-11-03' : null,
+  completedAt: status === 'done' ? '2026-11-03T18:00:00Z' : null,
+  createdAt: '2026-11-01T12:00:00Z',
+  updatedAt: '2026-11-03T18:00:00Z',
+  assignees: [],
+  completers: [],
+  notesCount: 0,
+});
+const TEAM_TASKS = [
+  teamTask('tt1', 'Fazer o cartaz', 'in_progress', 'low'),
+  teamTask('tt2', 'Fechar o som', 'pending', 'high'),
+  teamTask('tt3', 'Confirmar o buffet', 'pending'),
+  teamTask('tt4', 'Ver a luz do palco', 'pending'),
+  teamTask('tt5', 'Reservar a sala grande', 'done', 'low'),
+];
+
+// ───────────── eventos ─────────────
+const feeIncome = (id: string, amountCents: number, status: 'expected' | 'received', receivedOn: string | null = null) => ({
+  id,
+  status,
+  amountCents,
+  receivedAmountCents: status === 'received' ? amountCents : null,
+  expectedOn: '2026-11-07',
+  receivedOn,
+  proofFileName: null,
+});
+const HOUSE_EVENT = {
+  id: 'he1',
+  name: 'Feira de Primavera',
+  description: 'Feira de arte e artesanato com os ateliês da casa.',
+  startsOn: '2026-11-07',
+  endsOn: '2026-11-08',
+  startTime: '10:00',
+  endTime: '18:00',
+  status: 'scheduled',
+  audienceCount: 240,
+  cafeSalesCents: 187050,
+  checkinCode: 'kaju2026',
+  ratings: { count: 3, average: 4.7, distribution: [0, 0, 0, 1, 2] },
+  totals: { feesExpectedCents: 45000, feesReceivedCents: 30000, cafeCents: 187050, receivedCents: 217050 },
+  createdAt: '2026-10-20T12:00:00Z',
+  vendors: [
+    { id: 'hv1', contact: { id: 'k1', name: 'Ana Cerâmica', phone: '5511987650001' }, publicName: 'Ateliê Barro', description: 'Cerâmica', feeCents: 15000, income: feeIncome('i21', 15000, 'received', '2026-11-05') },
+    { id: 'hv2', contact: { id: 'k2', name: 'Bia Lopes', phone: '5511987650002' }, publicName: null, description: 'Ilustração', feeCents: 15000, income: feeIncome('i22', 15000, 'received', '2026-11-06') },
+    { id: 'hv3', contact: { id: 'k3', name: 'Caio Serigrafia', phone: '5511987650003' }, publicName: null, description: 'Camisetas', feeCents: 15000, income: feeIncome('i23', 15000, 'expected') },
+    { id: 'hv4', contact: { id: 'k4', name: 'Duda', phone: '5511987650004' }, publicName: 'Brechó da Duda', description: null, feeCents: 0, income: null },
+  ],
+};
+const { vendors: _heVendors, ...HOUSE_EVENT_SUMMARY } = HOUSE_EVENT;
+const NO_RATINGS = { count: 0, average: null, distribution: [0, 0, 0, 0, 0] };
+const HOUSE_EVENTS = [
+  { ...HOUSE_EVENT_SUMMARY, vendorCount: 4 },
+  {
+    ...HOUSE_EVENT_SUMMARY,
+    id: 'he2',
+    name: 'Ocupação Sonora',
+    description: null,
+    startsOn: '2026-10-11',
+    endsOn: '2026-10-11',
+    startTime: null,
+    endTime: null,
+    audienceCount: 120,
+    cafeSalesCents: 64000,
+    ratings: NO_RATINGS,
+    totals: { feesExpectedCents: 20000, feesReceivedCents: 20000, cafeCents: 64000, receivedCents: 84000 },
+    vendorCount: 2,
+  },
+  {
+    ...HOUSE_EVENT_SUMMARY,
+    id: 'he3',
+    name: 'Feira de Natal',
+    description: null,
+    startsOn: '2026-12-12',
+    endsOn: '2026-12-12',
+    audienceCount: null,
+    cafeSalesCents: null,
+    ratings: NO_RATINGS,
+    totals: { feesExpectedCents: 60000, feesReceivedCents: 0, cafeCents: 0, receivedCents: 0 },
+    vendorCount: 5,
+  },
+];
+const HOUSE_EVENT_CHECKINS = [
+  { id: 'hc1', name: 'Joana', rating: 5, comment: 'Feira linda, voltarei com as amigas!', createdAt: '2026-11-06T14:20:00Z' },
+  { id: 'hc2', name: null, rating: 5, comment: 'O café estava ótimo.', createdAt: '2026-11-06T13:05:00Z' },
+  { id: 'hc3', name: 'Rafa', rating: 4, comment: null, createdAt: '2026-11-06T12:40:00Z' },
+];
+
+// ───────────── presença ─────────────
+const ATTENDANCE_MEMBERS = [
+  { memberId: 'mb1', userId: 'u1', name: 'Ana Admin', avatarUpdatedAt: null, role: 'owner', days: 4, periods: 7 },
+  { memberId: 'mb3', userId: 'u3', name: 'Julia Rocha', avatarUpdatedAt: null, role: 'admin', days: 3, periods: 4 },
+];
+const ATTENDANCE_ENTRIES = (
+  [
+    ['mb1', '2026-11-06', 'morning'],
+    ['mb1', '2026-11-05', 'morning'],
+    ['mb1', '2026-11-05', 'afternoon'],
+    ['mb1', '2026-11-04', 'afternoon'],
+    ['mb1', '2026-11-04', 'evening'],
+    ['mb1', '2026-11-03', 'morning'],
+    ['mb1', '2026-11-03', 'afternoon'],
+    ['mb3', '2026-11-05', 'evening'],
+    ['mb3', '2026-11-04', 'morning'],
+    ['mb3', '2026-11-04', 'afternoon'],
+    ['mb3', '2026-11-02', 'afternoon'],
+  ] as const
+).map(([memberId, date, period]) => ({ memberId, date, period }));
+
 // ───────────── residentes ─────────────
 const resident = (r: Record<string, unknown>) => ({
   description: null,
@@ -678,6 +794,12 @@ const TEAM_CALENDAR = {
 };
 
 /** Espera as fontes antes de fotografar: evita baseline com fonte de fallback. */
+/** WhatsApp com seletor de país (react-international-phone): digita como a pessoa, com o +55. */
+async function fillPhone(input: Locator, number: string) {
+  await input.fill('');
+  await input.pressSequentially(`+55${number.replace(/\D/g, '')}`);
+}
+
 async function snap(page: Page, name: string, opts: { fullPage?: boolean } = {}) {
   await page.evaluate(() => document.fonts.ready);
   await expect(page).toHaveScreenshot(name, opts);
@@ -847,6 +969,29 @@ async function mockApi(page: Page, opts: { authed?: boolean; data?: DataMode; ro
     if (path === '/projects/p1' && method === 'DELETE') return route.fulfill({ json: { ok: true } });
     if (path === '/projects/p3' && method === 'GET') return respond(PROJECT_CLOSED);
     if (path.startsWith('/projects/p1/') && method !== 'GET') return route.fulfill({ status: 200, json: {} });
+    if (path === '/tasks' && method === 'GET') {
+      const status = url.searchParams.get('status');
+      const mine = url.searchParams.get('projectId') === 'p1' ? TEAM_TASKS : [];
+      const counts = { pending: 0, in_progress: 0, done: 0 };
+      for (const t of mine) counts[t.status] += 1;
+      return respond({ tasks: status ? mine.filter((t) => t.status === status) : mine, counts });
+    }
+    if (path === '/contact-types') return respond([]);
+    if (path === '/house-events' && method === 'GET') return respond(empty ? [] : HOUSE_EVENTS);
+    if (path === '/house-events/he1' && method === 'GET') return respond(HOUSE_EVENT);
+    if (path === '/house-events/he1/check-ins') return respond(HOUSE_EVENT_CHECKINS);
+    if (path === '/attendance' && method === 'GET') {
+      const month = url.searchParams.get('month') ?? '2026-11';
+      const filled = month === '2026-11' && !empty;
+      return respond({
+        month,
+        today: '2026-11-06',
+        editableFrom: '2026-10-30',
+        members: filled ? ATTENDANCE_MEMBERS : ATTENDANCE_MEMBERS.map((m) => ({ ...m, days: 0, periods: 0 })),
+        entries: filled ? ATTENDANCE_ENTRIES : [],
+      });
+    }
+    if (path === '/attendance' && method === 'PUT') return route.fulfill({ json: route.request().postDataJSON() });
     if (path === '/ops/overview') return respond(opsDown ? OPS_DOWN : OPS);
     if (path === '/ops/messages/failed') return respond(empty ? [] : FAILED_MESSAGES);
     if (path === '/ops/deliveries/dead') return respond(empty ? [] : DEAD_DELIVERIES);
@@ -898,7 +1043,7 @@ test.describe('golden visual', () => {
   test('visão geral vazia', async ({ page }) => {
     await mockApi(page, { data: 'empty' });
     await page.goto('/');
-    await expect(page.getByText('Nenhuma reserva hoje')).toBeVisible();
+    await expect(page.getByText('Nada para hoje')).toBeVisible();
     await snap(page, 'home-empty.png', { fullPage: true });
   });
 
@@ -939,7 +1084,7 @@ test.describe('golden visual', () => {
   test('contas do mês', async ({ page }) => {
     await mockApi(page);
     await page.goto('/contas/2026-11');
-    await expect(page.getByText('Água')).toBeVisible();
+    await expect(page.getByText('Água').first()).toBeVisible();
     await snap(page, 'bills.png', { fullPage: true });
   });
 
@@ -1231,6 +1376,27 @@ test.describe('golden visual', () => {
     await snap(page, 'room-form.png');
   });
 
+  test('eventos', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/eventos');
+    await expect(page.getByText('Feira de Primavera')).toBeVisible();
+    await snap(page, 'events.png', { fullPage: true });
+  });
+
+  test('evento: feirantes, café, público e avaliações', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/eventos/he1');
+    await expect(page.getByText('Feira linda, voltarei com as amigas!')).toBeVisible();
+    await snap(page, 'event-detail.png', { fullPage: true });
+  });
+
+  test('presença', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/presenca');
+    await expect(page.getByRole('button', { name: 'Manhã, hoje: presente' })).toBeVisible();
+    await snap(page, 'attendance.png', { fullPage: true });
+  });
+
   for (const [path, heading, name] of [
     ['/projetos', 'Projetos em movimento.', 'projects'],
     ['/agenda', 'Reservas.', 'agenda'],
@@ -1298,7 +1464,8 @@ test.describe('interação acessível', () => {
   test('perfil leitura vê a revisão, mas sem ações', async ({ page }) => {
     await mockApi(page, { role: 'viewer' });
     await page.goto('/projetos/p1');
-    await expect(page.getByText('Ver a luz do palco', { exact: true })).toBeVisible();
+    // A tarefa sugerida também aparece na tabela de Tarefas do projeto.
+    await expect(page.getByText('Ver a luz do palco', { exact: true }).filter({ visible: true }).first()).toBeVisible();
     for (const name of ['Aprovar', 'Validar pagamento', 'Concluir', 'Encerrar projeto', 'Marcar paga', 'Nova']) {
       await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
     }
@@ -1408,6 +1575,7 @@ test.describe('interação acessível', () => {
       color: 'ameixa',
       icon: 'piano',
       hourlyRateCents: null,
+      periodRateCents: null,
       rentAmountCents: 150000,
       rentDueDay: 10,
       tenantName: null,
@@ -1485,7 +1653,7 @@ test.describe('interação acessível', () => {
       page.waitForRequest((r) => r.url().endsWith('/contacts/k3') && r.method() === 'PATCH'),
       dialog.getByRole('button', { name: 'Salvar' }).click(),
     ]);
-    expect(req.postDataJSON()).toEqual({ name: 'Ana (direção)', notes: null });
+    expect(req.postDataJSON()).toEqual({ name: 'Ana (direção)', notes: null, typeId: null });
   });
 
   test('perfil leitura não vê Contatos', async ({ page }) => {
@@ -1909,16 +2077,16 @@ test.describe('interação acessível', () => {
     await page.getByRole('button', { name: 'Novo contato' }).click();
     let dialog = page.getByRole('dialog', { name: 'Novo contato' });
     await dialog.getByLabel('Nome').fill('Carla de novo');
-    await dialog.getByLabel('WhatsApp').fill('11 98765-0002');
+    await fillPhone(dialog.getByLabel('WhatsApp'), '11 98765-0002');
     await dialog.getByRole('button', { name: 'Cadastrar' }).click();
     await expect(dialog.getByRole('alert')).toHaveText('Este número já está nos contatos');
-    await dialog.getByLabel('WhatsApp').fill('11 98888-0000');
+    await fillPhone(dialog.getByLabel('WhatsApp'), '11 98888-0000');
     await dialog.getByLabel('Nome').fill('Marina (patrocínio)');
     const [req] = await Promise.all([
       page.waitForRequest((r) => r.url().endsWith('/contacts') && r.method() === 'POST'),
       dialog.getByRole('button', { name: 'Cadastrar' }).click(),
     ]);
-    expect(req.postDataJSON()).toEqual({ name: 'Marina (patrocínio)', phone: '11 98888-0000', notes: null });
+    expect(req.postDataJSON()).toEqual({ name: 'Marina (patrocínio)', phone: '+5511988880000', notes: null, typeId: null });
     await expect(page.getByText('Contato cadastrado.')).toBeVisible();
   });
 
@@ -1933,7 +2101,7 @@ test.describe('interação acessível', () => {
     await page.getByRole('button', { name: 'Novo residente' }).click();
     const dialog = page.getByRole('dialog', { name: 'Novo residente' });
     await dialog.getByLabel('Nome').fill('Cia. Sopro');
-    await dialog.getByLabel('WhatsApp').fill('11 97777-1234');
+    await fillPhone(dialog.getByLabel('WhatsApp'), '11 97777-1234');
     await dialog.getByLabel('Instagram (opcional)').fill('@ciasopro');
     await dialog.getByLabel('E-mail', { exact: true }).fill('oi@sopro.art');
     await dialog.getByLabel('Descrição (opcional)').fill('Companhia de circo.');
@@ -1946,7 +2114,7 @@ test.describe('interação acessível', () => {
     await dialog.getByRole('button', { name: 'Cadastrar' }).click();
     expect((await created).postDataJSON()).toEqual({
       name: 'Cia. Sopro',
-      phone: '11 97777-1234',
+      phone: '+5511977771234',
       instagram: '@ciasopro',
       email: 'oi@sopro.art',
       description: 'Companhia de circo.',
@@ -1978,12 +2146,12 @@ test.describe('interação acessível', () => {
     expect(req.postDataJSON()).toMatchObject({ source: 'room_rental', contactId: 'k1', payerName: 'Coletivo Lume', amountCents: 260000 });
   });
 
-  test('calendário: só semana e mês, sem contas; filtros de reuniões e de projeto', async ({ page }) => {
+  test('calendário: só semana e mês, com as contas; filtros de reuniões e de projeto', async ({ page }) => {
     await mockApi(page);
     await page.goto('/calendario');
     await expect(page.getByRole('radio', { name: 'Mês' })).toBeVisible();
     await expect(page.getByRole('radio', { name: 'Trimestre' })).toHaveCount(0);
-    await expect(page.getByText('Pagar Água')).toHaveCount(0);
+    await expect(page.getByText('Pagar Água').first()).toBeVisible();
     await expect(page.getByText('Visita técnica do som').first()).toBeVisible();
 
     await page.getByRole('radio', { name: 'Reuniões' }).click();
@@ -2147,6 +2315,7 @@ test.describe('interação acessível', () => {
       spaceId: 's1',
       title: 'Aulas de dança',
       hourlyRateCents: 10000,
+      periodRateCents: null,
       notifyOneHourBefore: false,
       onConflict: 'fail',
       responsibleName: 'Coletivo Lume',
@@ -2221,12 +2390,27 @@ test.describe('interação acessível', () => {
     await expect(page.getByRole('dialog', { name: 'Pessoa cadastrada' }).getByText('senha-inicial-1')).toBeVisible();
   });
 
+  test('presença: tocar no período marca e desmarca a própria presença', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/presenca');
+    const [mark] = await Promise.all([
+      page.waitForRequest((r) => r.url().endsWith('/attendance') && r.method() === 'PUT'),
+      page.getByRole('button', { name: 'Tarde, hoje: não marcado' }).click(),
+    ]);
+    expect(mark.postDataJSON()).toEqual({ date: '2026-11-06', period: 'afternoon', present: true });
+    const [unmark] = await Promise.all([
+      page.waitForRequest((r) => r.url().endsWith('/attendance') && r.method() === 'PUT'),
+      page.getByRole('button', { name: 'Manhã, hoje: presente' }).click(),
+    ]);
+    expect(unmark.postDataJSON()).toEqual({ date: '2026-11-06', period: 'morning', present: false });
+  });
+
   test('contatos: filtro de residentes', async ({ page }) => {
     await mockApi(page);
     await page.goto('/contatos');
     const [req] = await Promise.all([
       page.waitForRequest((r) => r.url().includes('/contacts?') && r.url().includes('kind=resident')),
-      page.getByLabel('Tipo').selectOption('resident'),
+      page.getByLabel('Tipo').selectOption('kind:resident'),
     ]);
     expect(req).toBeTruthy();
   });
