@@ -18,6 +18,9 @@ import { QuoteRequestsPage } from '@/features/quotes/quote-requests-page';
 import { AgendaPage } from '@/features/rooms/agenda-page';
 import { RoomsPage } from '@/features/rooms/rooms-page';
 import { TasksPage } from '@/features/tasks/tasks-page';
+import { EventDetailPage } from '@/features/events/event-detail-page';
+import { EventsPage } from '@/features/events/events-page';
+import { AttendancePage } from '@/features/attendance/attendance-page';
 import { useAuth } from '@/providers/auth-provider';
 
 function RequireAuth() {
@@ -47,6 +50,9 @@ export function App() {
           <Route path="tarefas" element={<TasksPage />} />
           <Route path="agenda" element={<AgendaPage />} />
           <Route path="salas" element={<RoomsPage />} />
+          <Route path="eventos" element={<EventsPage />} />
+          <Route path="eventos/:id" element={<EventDetailPage />} />
+          <Route path="presenca" element={<AttendancePage />} />
           <Route path="contas" element={<FinanceOverviewPage />} />
           <Route path="contas/:competence" element={<BillsPage />} />
           <Route path="lembretes" element={<TeamCalendarPage />} />

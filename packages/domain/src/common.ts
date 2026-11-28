@@ -37,7 +37,7 @@ export const SYSTEM_ACTOR: Actor = { channel: 'system' };
  * Algo mudou e as telas abertas devem recarregar. Só ids, nunca dados pessoais: o residente
  * recebe os eventos das salas dos seus contratos (a disponibilidade mudou) sem saber de quem.
  */
-export type DomainEventType = 'booking.changed' | 'contract.changed' | 'hours.changed' | 'access.changed' | 'income.changed';
+export type DomainEventType = 'booking.changed' | 'contract.changed' | 'hours.changed' | 'access.changed' | 'income.changed' | 'house_event.changed';
 
 export interface DomainEvent {
   organizationId: string;

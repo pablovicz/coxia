@@ -721,7 +721,7 @@ export const canSeeContacts = (role: string | undefined) => canBook(role);
 
 // ───────────── Entradas ─────────────
 
-export type IncomeSource = 'project' | 'room_rental' | 'other';
+export type IncomeSource = 'project' | 'room_rental' | 'other' | 'event_vendor_fee' | 'event_cafe';
 
 export interface Income {
   id: string;
@@ -741,6 +741,81 @@ export interface Income {
   space: { id: string; name: string; color: string; icon: string } | null;
   contactId?: string | null;
   contact?: { id: string; name: string | null; whatsappName: string | null; resident: { id: string; name: string } | null } | null;
+  /** Taxa de feirante ou café de um evento: alterada só pela tela do evento. */
+  houseEventId?: string | null;
+  houseEvent?: { id: string; name: string } | null;
+}
+
+// ───────────── Presença da administração ─────────────
+
+export type AttendancePeriod = 'morning' | 'afternoon' | 'evening';
+
+export interface AttendanceMonth {
+  month: string;
+  /** Hoje no fuso da casa; marca-se de `editableFrom` até hoje. */
+  today: string;
+  editableFrom: string;
+  members: Array<{ memberId: string; userId: string; name: string; avatarUpdatedAt: string | null; role: Role; days: number; periods: number }>;
+  entries: Array<{ memberId: string; date: string; period: AttendancePeriod }>;
+}
+
+// ───────────── Eventos ─────────────
+
+export interface HouseEventVendor {
+  id: string;
+  /** Telefone vazio para o perfil leitura. */
+  contact: { id: string; name: string; phone: string };
+  publicName: string | null;
+  description: string | null;
+  feeCents: number;
+  /** Entrada da taxa (sem taxa: null). */
+  income: {
+    id: string;
+    status: Income['status'];
+    amountCents: number;
+    receivedAmountCents: number | null;
+    expectedOn: string;
+    receivedOn: string | null;
+    proofFileName: string | null;
+  } | null;
+}
+
+export interface HouseEventRatings {
+  count: number;
+  average: number | null;
+  /** Quantas notas 1, 2, 3, 4 e 5. */
+  distribution: number[];
+}
+
+export interface HouseEventSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  startsOn: string;
+  endsOn: string;
+  startTime: string | null;
+  endTime: string | null;
+  status: 'scheduled' | 'cancelled';
+  audienceCount: number | null;
+  cafeSalesCents: number | null;
+  checkinCode: string;
+  ratings: HouseEventRatings;
+  totals: { feesExpectedCents: number; feesReceivedCents: number; cafeCents: number; receivedCents: number };
+  createdAt: string;
+  vendorCount: number;
+}
+
+export interface HouseEvent extends Omit<HouseEventSummary, 'vendorCount'> {
+  vendors: HouseEventVendor[];
+}
+
+export interface HouseEventCheckin {
+  id: string;
+  /** Vazio quando a pessoa não se identificou (ou para o perfil leitura). */
+  name: string | null;
+  rating: number;
+  comment: string | null;
+  createdAt: string;
 }
 
 // ───────────── Residentes ─────────────
@@ -960,6 +1035,9 @@ export interface ResidentAccess {
   /** Senha provisória da equipe: o residente troca no primeiro acesso. */
   mustChangePassword: boolean;
 }
+
+/** Site público (QR code de check-in dos eventos). */
+export const SITE_URL = ((import.meta.env.VITE_SITE_URL as string | undefined) ?? 'https://casakaju.com').replace(/\/$/, '');
 
 /** Endereço do workspace do residente (links e QR code das salas). */
 export const RESIDENT_APP_URL = ((import.meta.env.VITE_RESIDENT_APP_URL as string | undefined) ?? 'https://residente.casakaju.com').replace(/\/$/, '');

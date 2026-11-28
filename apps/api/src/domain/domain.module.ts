@@ -15,7 +15,9 @@ import {
   ContactService,
   ContactTypeService,
   type DomainEventPublisher,
+  AttendanceService,
   FinanceService,
+  HouseEventService,
   ResidentAccountService,
   ResidentBookingService,
   ResidentContractService,
@@ -35,6 +37,8 @@ import { DOMAIN_EVENTS } from '../events/events.module';
 import { ResidentController } from '../resident/resident.controller';
 import { ContactTypesController } from './contact-types.controller';
 import { ContractsController } from './contracts.controller';
+import { AttendanceController } from './attendance.controller';
+import { HouseEventsController, PublicHouseEventsController } from './house-events.controller';
 import { IncomeProofController } from './income-proof.controller';
 import { TasksController } from './tasks.controller';
 import type { Response } from 'express';
@@ -102,13 +106,15 @@ export class DomainErrorFilter implements ExceptionFilter {
     { provide: ExpenseCategoryService, inject: [PrismaService], useFactory: (db: PrismaService) => new ExpenseCategoryService(db) },
     { provide: QuoteRequestService, inject: [PrismaService], useFactory: (db: PrismaService) => new QuoteRequestService(db) },
     { provide: TaskService, inject: [PrismaService], useFactory: (db: PrismaService) => new TaskService(db) },
+    { provide: AttendanceService, inject: [PrismaService], useFactory: (db: PrismaService) => new AttendanceService(db) },
+    { provide: HouseEventService, inject: [PrismaService, DOMAIN_EVENTS], useFactory: (db: PrismaService, events: DomainEventPublisher) => new HouseEventService(db, events) },
     { provide: APP_FILTER, useClass: DomainErrorFilter },
   ],
-  exports: [ContactTypeService, ResidentContractService, ResidentBookingService, ResidentAccountService, SpaceService, BookingService, BillingService, ReminderService, AppointmentService, CalendarService, FinanceService, ResidentService, ProjectService, ContactService, IncomeService, ExpenseCategoryService, QuoteRequestService, TaskService],
+  exports: [ContactTypeService, ResidentContractService, ResidentBookingService, ResidentAccountService, SpaceService, BookingService, BillingService, ReminderService, AppointmentService, CalendarService, FinanceService, ResidentService, ProjectService, ContactService, IncomeService, ExpenseCategoryService, QuoteRequestService, TaskService, HouseEventService, AttendanceService],
 })
 export class DomainModule {}
 
 @Module({
-  controllers: [ContactTypesController, ContractsController, IncomeProofController, ResidentController, SpacesController, BookingsController, BillsController, RemindersController, AppointmentsController, CalendarController, FinanceController, ResidentsController, OverviewController, ProjectsController, ContactsController, IncomesController, ExpenseCategoriesController, QuoteRequestsController, PublicQuoteController, PublicSpacesController, TasksController],
+  controllers: [ContactTypesController, ContractsController, IncomeProofController, ResidentController, SpacesController, BookingsController, BillsController, RemindersController, AppointmentsController, CalendarController, FinanceController, ResidentsController, OverviewController, ProjectsController, ContactsController, IncomesController, ExpenseCategoriesController, QuoteRequestsController, PublicQuoteController, PublicSpacesController, TasksController, HouseEventsController, PublicHouseEventsController, AttendanceController],
 })
 export class DomainHttpModule {}

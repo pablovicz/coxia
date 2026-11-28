@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 
 /** O que mudou (só ids): a tela recarrega pela api normal. */
 export interface LiveChange {
-  type: 'booking.changed' | 'contract.changed' | 'hours.changed' | 'access.changed' | 'income.changed';
+  type: 'booking.changed' | 'contract.changed' | 'hours.changed' | 'access.changed' | 'income.changed' | 'house_event.changed';
   contractId: string | null;
   spaceId: string | null;
   residentId: string | null;

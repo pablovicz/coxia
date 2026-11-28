@@ -29,7 +29,10 @@ export function useLiveUpdates() {
           invalidate('resident-access');
           break;
         case 'income.changed':
-          invalidate('incomes', 'finance', 'resident', 'residents', 'overview');
+          invalidate('incomes', 'finance', 'resident', 'residents', 'overview', 'house-events');
+          break;
+        case 'house_event.changed':
+          invalidate('house-events');
           break;
       }
     },

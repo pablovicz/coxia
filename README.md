@@ -47,6 +47,23 @@ O que falta é o piloto com a equipe e a instância real da Z-API: roteiro em [d
 | **Aluguel mensal** das salas: a sala "alugada mensal" tem valor, dia de pagamento e inquilino; a entrada do mês (e do próximo) é gerada sozinha, ajustada quando o valor muda e cancelada se a sala deixa de ser alugada | `IncomeService.generateRentals`, `syncRentalsOfSpace` |
 | Card **Entradas** na página do projeto (previsto × recebido) | `ProjectIncomesCard`, `GET /projects/:id/incomes` |
 
+### Eventos: feirantes, café e check-in do público (pós-Etapa 4)
+
+| Entregue | Onde |
+|---|---|
+| Tela **Eventos** (`/eventos`, por ano): feiras e ocupações com data (um ou mais dias), horários e descrição; a administração cadastra, edita, cancela e exclui (excluir só sem nada recebido); a equipe consulta. No celular, pelo botão no topo de Projetos | `apps/web/src/features/events`, `packages/domain/src/house-events.ts` (`HouseEventService`), `/house-events` |
+| **Feirantes** são contatos (existente ou novo com nome e WhatsApp, que ganha o tipo "Feirantes") e podem estar em vários eventos; cada um tem a **taxa daquele evento**, nome da banca e o que vende. A taxa vira uma **entrada prevista** (`event_vendor_fee`) na data do evento: "Recebi" pela tela do evento ou de entradas; taxa recebida não muda e o feirante não sai; tirar o feirante ou cancelar o evento cancela as taxas previstas | `HouseEventService.addVendor`, `updateVendor`, `removeVendor` |
+| **Café da Caju**: total vendido no evento, lançado como **entrada recebida** (`event_cafe`) no último dia; zero apaga. Taxas e café entram no saldo do Financeiro; entradas de evento só mudam pela tela do evento | `HouseEventService.setCafeSales`, `IncomeService.update` |
+| **Público** informado pela equipe (histórico), ao lado do número de check-ins | `PUT /house-events/:id/audience` |
+| **QR code de check-in** (imprimir, baixar ou copiar o link): abre `casakaju.com/eventos/<código>` sem login, com os feirantes (sem telefone nem valores) e o "Você esteve aqui?": nota de 1 a 5 para o evento, nome e comentário opcionais. Aberto de um dia antes até 7 dias depois do fim; honeypot e limite por IP. A equipe vê a média, a distribuição e os comentários (leitura não vê nomes) | `apps/site/app/eventos/[code]`, `PublicHouseEventsController`, `event-qr-dialog.tsx` |
+
+### Presença da administração (pós-Etapa 4)
+
+| Entregue | Onde |
+|---|---|
+| Tela **Presença** (`/presenca`, só owner e admin; no celular, pelo atalho em Configurações): como um ponto, cada pessoa marca os períodos em que esteve na Kaju (**manhã**, **tarde**, **noite**), hoje ou até 7 dias atrás (dia futuro, não); tocar de novo desmarca; repetir não duplica | `apps/web/src/features/attendance`, `packages/domain/src/attendance.ts` (`AttendanceService`), `PUT /attendance` |
+| Mês com toda a administração: dias e períodos de cada pessoa (totais) e, por dia, quem esteve em cada período | `GET /attendance?month=YYYY-MM` |
+
 ### Reservas, residentes e equipe (pós-Etapa 4)
 
 | Entregue | Onde |

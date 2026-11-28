@@ -1,4 +1,4 @@
-import { ChevronRight, LogOut, MessageCircle } from 'lucide-react';
+import { ChevronRight, Fingerprint, LogOut, MessageCircle } from 'lucide-react';
 import { Link } from 'react-router';
 import { PageHeader } from '@coxia/ui/components/empty-state';
 import { ThemeSwitch } from '@coxia/ui/components/theme-switch';
@@ -53,6 +53,18 @@ export function SettingsPage() {
         </Card>
       </div>
       {canManage(session?.user.role) ? <TeamPanel /> : null}
+      {canManage(session?.user.role) ? (
+        <Link to="/presenca" className="group mt-4 block rounded-lg">
+          <Card className="flex items-center gap-4 p-5 transition-colors group-hover:border-primary/40">
+            <Fingerprint aria-hidden className="size-6 shrink-0 text-primary" />
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">Presença</p>
+              <p className="text-sm text-muted-foreground">Marque manhã, tarde e noite em que esteve na Kaju</p>
+            </div>
+            <ChevronRight size={18} aria-hidden className="shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+          </Card>
+        </Link>
+      ) : null}
       {canManage(session?.user.role) ? (
         <Link to="/whatsapp" className="group mt-4 block rounded-lg">
           <Card className="flex items-center gap-4 p-5 transition-colors group-hover:border-primary/40">

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDownLeft, FolderKanban, Plus } from 'lucide-react';
+import { ArrowDownLeft, FolderKanban, Plus, Store } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
+import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { Badge } from '@coxia/ui/components/ui/badge';
 import { Button } from '@coxia/ui/components/ui/button';
@@ -18,11 +19,16 @@ export const SOURCE_LABEL: Record<IncomeSource, string> = {
   project: 'Projeto',
   room_rental: 'Aluguel de sala',
   other: 'Outra',
+  event_vendor_fee: 'Taxa de feirante',
+  event_cafe: 'Café (evento)',
 };
+
+/** Origens lançadas pela tela de entradas; as de evento nascem no evento. */
+const MANUAL_SOURCES: IncomeSource[] = ['project', 'room_rental', 'other'];
 
 /** Prevista com data passada = atrasada (calculado, como no domínio). */
 export function incomeStatus(
-  i: Income,
+  i: Pick<Income, 'status' | 'expectedOn'>,
   today: string,
 ): { label: string; variant: 'active' | 'pending' | 'late' | 'archived' | 'neutral' } {
   if (i.status === 'received') return { label: '● Recebida', variant: 'active' };
@@ -39,6 +45,8 @@ function originOf(i: Income): string {
         ? `Aluguel mensal · ${i.space.name}`
         : `Aluguel · ${i.space.name}`
       : 'Aluguel de sala';
+  if (i.source === 'event_vendor_fee') return i.houseEvent ? `Taxa de feirante · ${i.houseEvent.name}` : 'Taxa de feirante';
+  if (i.source === 'event_cafe') return i.houseEvent ? `Café · ${i.houseEvent.name}` : 'Café (evento)';
   return 'Outra entrada';
 }
 
@@ -85,11 +93,19 @@ export function IncomeList({
                     </span>
                   ) : i.source === 'project' ? (
                     <FolderKanban size={14} aria-hidden className="shrink-0" />
+                  ) : i.houseEvent ? (
+                    <Store size={14} aria-hidden className="shrink-0" />
                   ) : (
                     <ArrowDownLeft size={14} aria-hidden className="shrink-0" />
                   )}
                   <span className="truncate">
-                    {originOf(i)}
+                    {i.houseEvent ? (
+                      <Link to={`/eventos/${i.houseEvent.id}`} className="underline-offset-2 hover:underline">
+                        {originOf(i)}
+                      </Link>
+                    ) : (
+                      originOf(i)
+                    )}
                     {i.payerName ? ` · ${i.payerName}` : ''}
                   </span>
                 </p>
@@ -103,7 +119,7 @@ export function IncomeList({
                   <Button variant="outline" size="sm" onClick={() => setReceiving(i)}>
                     Recebi
                   </Button>
-                  {onEdit ? (
+                  {onEdit && !i.houseEventId ? (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -126,12 +142,13 @@ export function IncomeList({
   );
 }
 
-function ReceiveDialog({
+/** Registra o recebimento de uma entrada prevista (também usado nas taxas dos feirantes). */
+export function ReceiveDialog({
   income,
   tz,
   onClose,
 }: {
-  income: Income;
+  income: Pick<Income, 'id' | 'description' | 'amountCents'>;
   tz: string;
   onClose: () => void;
 }) {
@@ -143,6 +160,8 @@ function ReceiveDialog({
     mutationFn: (body: unknown) => apiSend(`/incomes/${income.id}/receive`, 'POST', body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['incomes'] });
+      qc.invalidateQueries({ queryKey: ['finance'] });
+      qc.invalidateQueries({ queryKey: ['house-events'] });
       toast.success('Entrada recebida.');
       onClose();
     },
@@ -318,7 +337,7 @@ export function IncomeDialog({
             aria-label="Origem"
             className="grid grid-cols-3 gap-1 rounded-md border bg-card p-1 sm:col-span-2"
           >
-            {(Object.keys(SOURCE_LABEL) as IncomeSource[]).map((s) => (
+            {MANUAL_SOURCES.map((s) => (
               <button
                 key={s}
                 type="button"
