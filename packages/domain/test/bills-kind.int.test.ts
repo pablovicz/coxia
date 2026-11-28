@@ -127,6 +127,8 @@ describe('parcelas e para quem pagar', () => {
 
     // Menos parcelas: a que sobrou (gerada e não paga) é cancelada.
     await billing.updateBill(orgId, b.id, { installments: 2 }, actor, at('2027-01-05T08:00'));
+    // "Atrasada" é marcada pela rotina diária (a de dezembro venceu em 15/12).
+    await billing.markOverdue(orgId, at('2027-01-05T08:00'));
     const after = await db.billOccurrence.findMany({ where: { recurringBillId: b.id }, orderBy: { competence: 'asc' } });
     expect(after.map((o) => [o.competence, o.status])).toEqual([
       ['2026-12', 'overdue'],
@@ -156,7 +158,7 @@ describe('parcelas e para quem pagar', () => {
     );
     await new NotificationService(db).run(orgId, at('2026-11-13T09:00'));
     const notice = await db.notificationDelivery.findFirstOrThrow({ where: { organizationId: orgId, recipient: u.phone!, text: { contains: 'Reforma do palco' } } });
-    expect(notice.text).toBe('A conta de Reforma do palco (parcela 1/4, para Marcenaria Silva) vence amanhã (14/11): R$ 1.200,00. Quando pagar, me mande o comprovante.\nComo pagar: PIX marcenaria@silva.com');
+    expect(notice.text).toBe('A conta de Reforma do palco (parcela 1/4, para Marcenaria Silva) vence amanhã (sáb, 14/11): R$ 1.200,00. Quando pagar, me mande o comprovante.\nComo pagar: PIX marcenaria@silva.com');
     await db.user.delete({ where: { id: u.id } });
   });
 });

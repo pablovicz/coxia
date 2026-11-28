@@ -20,7 +20,7 @@ const script = [
   // A imagem do Playwright usa Node 26, que não traz mais o corepack.
   `npm install -g --silent pnpm@${pnpmVersion}`,
   // Store fora do bind mount; senão o pnpm cria /repo/.pnpm-store no projeto.
-  'pnpm install --frozen-lockfile --filter @coxia/web --store-dir /pnpm-store --config.confirmModulesPurge=false >/dev/null',
+  'pnpm install --frozen-lockfile --filter "@coxia/web..." --store-dir /pnpm-store --config.confirmModulesPurge=false >/dev/null',
   `pnpm --filter @coxia/web exec playwright test ${args.map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(' ')}`,
 ].join(' && ');
 

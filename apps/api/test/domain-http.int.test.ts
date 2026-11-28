@@ -708,12 +708,14 @@ describe('eventos', () => {
   });
 
   it('página pública do QR code: sem login, sem telefone nem valores; check-in com honeypot', async () => {
+    // Número que nenhum outro teste usa (repetido, o feirante seria o contato que já existe).
+    const phone = `1193${String(Date.now()).slice(-7)}`;
     const ev = await http().post('/house-events').set(as('owner')).send({ name: 'Feira Pública', startsOn: today }).expect(201);
-    await http().post(`/house-events/${ev.body.id}/vendors`).set(as('owner')).send({ newContact: { name: 'Rui', phone: '11955554444' }, feeCents: 9900, description: 'Xilogravura' }).expect(201);
+    await http().post(`/house-events/${ev.body.id}/vendors`).set(as('owner')).send({ newContact: { name: 'Rui', phone }, feeCents: 9900, description: 'Xilogravura' }).expect(201);
 
     const page = await http().get(`/public/house-events/${ev.body.checkinCode}`).expect(200);
     expect(page.body).toMatchObject({ name: 'Feira Pública', checkinOpen: true, vendors: [{ name: 'Rui', description: 'Xilogravura' }] });
-    expect(JSON.stringify(page.body)).not.toMatch(/9900|5511955554444|organization/i);
+    expect(JSON.stringify(page.body)).not.toMatch(new RegExp(`9900|${phone}|organization`, 'i'));
     await http().get('/public/house-events/naoexiste').expect(404);
 
     await http().post(`/public/house-events/${ev.body.checkinCode}/check-ins`).send({ rating: 9 }).expect(400);
@@ -740,6 +742,10 @@ describe('presença da administração', () => {
 
     const month = await http().get(`/attendance?month=${today.slice(0, 7)}`).set(as('owner')).expect(200);
     expect(month.body.entries).toEqual([expect.objectContaining({ date: today, period: 'evening' })]);
-    expect(month.body.members).toEqual([expect.objectContaining({ name: 'owner', days: 1, periods: 1 })]);
+    // Toda a administração aparece (inclusive quem não marcou); staff e leitura, não.
+    const byName = Object.fromEntries(month.body.members.map((m: { name: string; days: number; periods: number }) => [m.name, [m.days, m.periods]]));
+    expect(byName.owner).toEqual([1, 1]);
+    expect(Object.keys(byName)).not.toContain('staff');
+    expect(Object.keys(byName)).not.toContain('viewer');
   });
 });
