@@ -39,6 +39,11 @@ function parse(token: string): { id: string; secret: string } | null {
  * Sessões com refresh token (equipe e residente). O access token (JWT) é curto; o refresh token
  * troca a cada uso, e a sessão acaba 7 dias depois do login, use ou não.
  */
+/** Instante de emissão em ms: o `iat` do JWT é em segundos e não separa o token emitido no mesmo segundo da troca de senha. */
+function withIssuedAt<T extends object>(payload: T): T & { iatMs: number } {
+  return { ...payload, iatMs: Date.now() };
+}
+
 @Injectable()
 export class AuthSessionService {
   constructor(
@@ -60,7 +65,7 @@ export class AuthSessionService {
         expiresAt,
       },
     });
-    return { accessToken: await this.jwt.signAsync(accessPayload), refreshToken: next.token, refreshExpiresAt: expiresAt.toISOString() };
+    return { accessToken: await this.jwt.signAsync(withIssuedAt(accessPayload)), refreshToken: next.token, refreshExpiresAt: expiresAt.toISOString() };
   }
 
   /**
@@ -92,7 +97,7 @@ export class AuthSessionService {
       data: { tokenHash: next.hash, previousTokenHash: session.tokenHash, lastUsedAt: new Date() },
     });
     if (count !== 1) throw new UnauthorizedException();
-    return { accessToken: await this.jwt.signAsync(payload), refreshToken: next.token, refreshExpiresAt: session.expiresAt.toISOString() };
+    return { accessToken: await this.jwt.signAsync(withIssuedAt(payload)), refreshToken: next.token, refreshExpiresAt: session.expiresAt.toISOString() };
   }
 
   /** Logout: revoga a sessão do refresh token (token inválido é ignorado). */
