@@ -14,18 +14,34 @@ export function daysDesc(from: string, to: string): string[] {
   return out;
 }
 
-/** Dias do mês até hoje (mês atual) ou o mês inteiro (passado); mês futuro: nenhum. */
-export function monthDays(month: string, today: string): string[] {
-  const first = `${month}-01`;
-  if (first > today) return [];
-  const last = DateTime.fromISO(first).endOf('month').toISODate()!;
-  return daysDesc(first, last < today ? last : today);
-}
-
 /** "memberId|data|período" → presente. */
 export function presenceSet(entries: AttendanceMonth['entries']): Set<string> {
   return new Set(entries.map((e) => presenceKey(e.memberId, e.date, e.period)));
 }
+
+/** Dia → pessoa → períodos (na ordem manhã, tarde, noite). */
+export function periodsByDay(entries: AttendanceMonth['entries']): Map<string, Map<string, AttendancePeriod[]>> {
+  const out = new Map<string, Map<string, AttendancePeriod[]>>();
+  const order = PERIODS.map((p) => p.id);
+  for (const e of entries) {
+    const day = out.get(e.date) ?? new Map<string, AttendancePeriod[]>();
+    const list = day.get(e.memberId) ?? [];
+    list.push(e.period);
+    list.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    day.set(e.memberId, list);
+    out.set(e.date, day);
+  }
+  return out;
+}
+
+/** ['morning', 'evening'] → "manhã e noite"; os três → "manhã, tarde e noite". */
+export function periodsText(periods: AttendancePeriod[]): string {
+  const names = PERIODS.filter((p) => periods.includes(p.id)).map((p) => p.label.toLowerCase());
+  return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`;
+}
+
+/** "sexta, 6 de novembro". */
+export const dayTitle = (date: string) => DateTime.fromISO(date).setLocale('pt-BR').toFormat("cccc, d 'de' LLLL").replace('-feira', '');
 
 export const presenceKey = (memberId: string, date: string, period: AttendancePeriod) => `${memberId}|${date}|${period}`;
 

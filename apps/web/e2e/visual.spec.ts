@@ -2405,6 +2405,25 @@ test.describe('interação acessível', () => {
     expect(unmark.postDataJSON()).toEqual({ date: '2026-11-06', period: 'morning', present: false });
   });
 
+  test('presença: calendário com ✓/✗ do dia e a foto de quem mais veio, com os períodos ao passar o mouse', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/presenca');
+    const month = page.getByRole('list', { name: 'Presença em novembro de 2026' });
+    await expect(month.getByRole('listitem', { name: /^quinta, 5 de novembro; você veio \(manhã e tarde\); Julia Rocha \(noite\)$/ })).toBeVisible();
+    await expect(month.getByRole('listitem', { name: /^segunda, 2 de novembro; você não veio; Julia Rocha \(tarde\)$/ })).toBeVisible();
+    // Dia futuro: sem ✓ nem ✗.
+    await expect(month.getByRole('listitem', { name: /^sábado, 7 de novembro$/ })).toBeVisible();
+
+    const day4 = month.getByRole('listitem', { name: /^quarta, 4 de novembro/ });
+    // Clique (ou toque no celular, onde não há hover) também abre a dica.
+    await day4.getByText('JR').click();
+    await expect(day4.getByRole('tooltip', { name: 'Julia Rocha: manhã e tarde' })).toBeVisible();
+
+    // Meses seguintes também abrem (sem marcações).
+    await page.getByRole('button', { name: 'Próximo mês' }).click();
+    await expect(page.getByRole('list', { name: 'Presença em dezembro de 2026' })).toBeVisible();
+  });
+
   test('contatos: filtro de residentes', async ({ page }) => {
     await mockApi(page);
     await page.goto('/contatos');
