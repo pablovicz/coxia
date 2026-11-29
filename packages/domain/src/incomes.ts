@@ -24,6 +24,7 @@ export const incomeInclude = {
   project: { select: { id: true, title: true } },
   space: { select: { id: true, name: true, color: true, icon: true } },
   contact: { select: { id: true, name: true, whatsappName: true, resident: { select: { id: true, name: true } } } },
+  houseEvent: { select: { id: true, name: true } },
 } satisfies Prisma.IncomeInclude;
 
 /**
@@ -92,6 +93,7 @@ export class IncomeService {
   async update(organizationId: string, incomeId: string, patch: Partial<IncomeInput>, actor: Actor) {
     const before = await this.get(organizationId, incomeId);
     if (before.status !== 'expected') throw new DomainError('validation', 'Só entradas previstas podem ser alteradas');
+    if (before.houseEventId) throw new DomainError('validation', 'Entrada de evento: altere pela tela do evento', { code: 'house_event_income' });
     const merged: IncomeInput = {
       source: patch.source ?? before.source,
       description: patch.description ?? before.description,
@@ -249,6 +251,9 @@ export class IncomeService {
     if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) throw new DomainError('validation', 'Informe o valor da entrada');
     if (!ISO_DATE.test(input.expectedOn)) throw new DomainError('validation', 'Informe a data prevista');
     if (input.source === 'project' && !input.projectId) throw new DomainError('validation', 'Escolha o projeto');
+    if (input.source === 'event_vendor_fee' || input.source === 'event_cafe') {
+      throw new DomainError('validation', 'Taxas de feirante e vendas do café são lançadas pela tela do evento');
+    }
     if (input.projectId) {
       const p = await this.db.project.findFirst({ where: { id: input.projectId, organizationId }, select: { id: true } });
       if (!p) throw new DomainError('not_found', 'Projeto não encontrado');

@@ -86,6 +86,10 @@ enum IncomeSource {
   project
   room_rental
   other
+  /// Taxa do feirante num evento (gerada pelo evento).
+  event_vendor_fee
+  /// Vendas do café num evento (total lançado no evento).
+  event_cafe
 }
 
 /// "Atrasada" não é guardada: é uma entrada prevista com data já passada.
@@ -257,6 +261,10 @@ model Organization {
   auditEvents            AuditEvent[]
   pendingActions         PendingAction[]
   tasks                  Task[]
+  houseEvents            HouseEvent[]
+  houseEventVendors      HouseEventVendor[]
+  houseEventCheckins     HouseEventCheckin[]
+  staffAttendances       StaffAttendance[]
 
   @@map("organizations")
 }
@@ -347,6 +355,7 @@ model OrganizationMember {
   completedTasks TaskCompleter[]
   taskNotes      TaskNote[]
   authSessions   AuthSession[]
+  attendances    StaffAttendance[]
 
   @@unique([organizationId, userId])
   @@map("organization_members")
@@ -431,6 +440,7 @@ model Contact {
   incomes       Income[]
   resident      Resident?
   quoteRequests QuoteRequest[]
+  houseEvents   HouseEventVendor[]
   type          ContactType?             @relation(fields: [typeId], references: [id], onDelete: SetNull)
 
   @@unique([organizationId, phone])
@@ -702,6 +712,8 @@ model Income {
   competence          String?
   /// Mensalidade gerada a partir de um contrato de residente: uma por contrato e competência.
   contractId          String?      @map("contract_id")
+  /// Evento de origem (taxa de feirante ou vendas do café).
+  houseEventId        String?      @map("house_event_id")
   /// Comprovante do recebimento (PDF ou foto, no bucket privado).
   proofKey            String?      @map("proof_key")
   proofContentType    String?      @map("proof_content_type")
@@ -715,12 +727,16 @@ model Income {
   space        Space?            @relation(fields: [spaceId], references: [id], onDelete: SetNull)
   contact      Contact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
   contract     ResidentContract? @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  houseEvent   HouseEvent?       @relation("HouseEventIncomes", fields: [houseEventId], references: [id], onDelete: SetNull)
+  vendorFeeOf  HouseEventVendor? @relation("HouseEventVendorIncome")
+  cafeOf       HouseEvent?       @relation("HouseEventCafeIncome")
 
   @@unique([spaceId, competence])
   @@unique([contractId, competence])
   @@index([organizationId, expectedOn])
   @@index([projectId])
   @@index([contactId])
+  @@index([houseEventId])
   @@map("incomes")
 }
 
@@ -1626,4 +1642,112 @@ model TaskNote {
 
   @@index([taskId, createdAt])
   @@map("task_notes")
+}
+
+// ───────────── Eventos (ocupações com feirantes; "Event" colide com o DOM e com o barramento SSE) ─────────────
+
+/// "Realizado" não é guardado: sai da data.
+enum HouseEventStatus {
+  scheduled
+  cancelled
+}
+
+/// Evento da casa (feira, ocupação): feirantes pagam uma taxa por evento, o café vende e o público faz check-in.
+model HouseEvent {
+  id             String           @id @default(cuid())
+  organizationId String           @map("organization_id")
+  name           String
+  description    String?
+  startsOn       DateTime         @map("starts_on") @db.Date
+  endsOn         DateTime         @map("ends_on") @db.Date
+  /// Horários locais (HH:mm), só informativos.
+  startTime      String?          @map("start_time")
+  endTime        String?          @map("end_time")
+  status         HouseEventStatus @default(scheduled)
+  /// Público informado pela equipe (histórico).
+  audienceCount  Int?             @map("audience_count")
+  /// Total vendido no café no evento; vira uma entrada recebida.
+  cafeSalesCents Int?             @map("cafe_sales_cents")
+  cafeIncomeId   String?          @unique @map("cafe_income_id")
+  /// Código aleatório da URL pública de check-in (QR code).
+  checkinCode    String           @unique @map("checkin_code")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  cafeIncome   Income?             @relation("HouseEventCafeIncome", fields: [cafeIncomeId], references: [id], onDelete: SetNull)
+  incomes      Income[]            @relation("HouseEventIncomes")
+  vendors      HouseEventVendor[]
+  checkins     HouseEventCheckin[]
+
+  @@index([organizationId, startsOn])
+  @@map("house_events")
+}
+
+/// Feirante (contato) num evento, com a taxa daquele evento. A taxa vira uma entrada prevista.
+model HouseEventVendor {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  eventId        String   @map("event_id")
+  contactId      String   @map("contact_id")
+  /// Nome da banca/marca mostrado na página pública (senão, o nome do contato).
+  publicName     String?  @map("public_name")
+  /// O que vende.
+  description    String?
+  feeCents       Int      @map("fee_cents")
+  incomeId       String?  @unique @map("income_id")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  event        HouseEvent   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  contact      Contact      @relation(fields: [contactId], references: [id], onDelete: NoAction)
+  income       Income?      @relation("HouseEventVendorIncome", fields: [incomeId], references: [id], onDelete: SetNull)
+
+  @@unique([eventId, contactId])
+  @@index([contactId])
+  @@map("house_event_vendors")
+}
+
+/// Check-in do público pela página do QR code: nome opcional, nota (1–5) e comentário sobre o evento.
+model HouseEventCheckin {
+  id             String   @id @default(cuid())
+  organizationId String   @map("organization_id")
+  eventId        String   @map("event_id")
+  name           String?
+  rating         Int
+  comment        String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  event        HouseEvent   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, createdAt])
+  @@map("house_event_checkins")
+}
+
+// ───────────── Presença da administração (ponto por período do dia) ─────────────
+
+enum AttendancePeriod {
+  morning
+  afternoon
+  evening
+}
+
+/// "Estive na Kaju": uma linha por pessoa, dia e período (manhã, tarde, noite).
+model StaffAttendance {
+  id             String           @id @default(cuid())
+  organizationId String           @map("organization_id")
+  memberId       String           @map("member_id")
+  /// Dia no fuso da organização.
+  date           DateTime         @db.Date
+  period         AttendancePeriod
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  member       OrganizationMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, date, period])
+  @@index([organizationId, date])
+  @@map("staff_attendances")
 }

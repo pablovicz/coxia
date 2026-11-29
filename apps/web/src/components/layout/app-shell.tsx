@@ -1,5 +1,5 @@
 import { BrandMark } from '@coxia/ui/components/brand-mark';
-import { Bell, CalendarClock, CalendarDays, DoorOpen, UserCheck, FolderKanban, House, Inbox, ListChecks, LogOut, MessageCircle, ReceiptText, Settings, Users } from 'lucide-react';
+import { Bell, CalendarClock, CalendarDays, DoorOpen, UserCheck, Fingerprint, FolderKanban, House, Inbox, ListChecks, LogOut, MessageCircle, ReceiptText, Settings, Store, Users } from 'lucide-react';
 import { NavLink, Outlet } from 'react-router';
 import { ThemeSwitch } from '@coxia/ui/components/theme-switch';
 import { UserAvatar } from '@/components/user-avatar';
@@ -23,11 +23,15 @@ export const NAV_ITEMS = [
   { to: '/tarefas', label: 'Tarefas', short: 'Tarefas', icon: ListChecks, mobile: false },
   // No celular, Salas abre pelo botão no topo das Reservas.
   { to: '/salas', label: 'Salas', short: 'Salas', icon: DoorOpen, mobile: false },
+  // Feiras e ocupações. No celular, pelo botão no topo de Projetos.
+  { to: '/eventos', label: 'Eventos', short: 'Eventos', icon: Store, mobile: false },
   { to: '/contas', label: 'Financeiro', short: 'Finanças', icon: ReceiptText, mobile: true },
   // No celular, Lembretes (com as contas) fica pelo menu do computador; o Calendário mostra tudo.
   { to: '/lembretes', label: 'Lembretes', short: 'Lembretes', icon: Bell, mobile: false },
   // Residentes: no celular, pelo botão no topo de Contatos.
   { to: '/residentes', label: 'Residentes', short: 'Residentes', icon: UserCheck, mobile: false, team: true },
+  // Ponto da administração (manhã, tarde, noite). No celular, pelo atalho em Configurações.
+  { to: '/presenca', label: 'Presença', short: 'Presença', icon: Fingerprint, mobile: false, admin: true },
   // Conexão e operação do WhatsApp: só administração; no celular, pelo atalho em Configurações.
   { to: '/whatsapp', label: 'WhatsApp', short: 'WhatsApp', icon: MessageCircle, mobile: false, admin: true },
   { to: '/configuracoes', label: 'Configurações', short: 'Ajustes', icon: Settings, mobile: false },

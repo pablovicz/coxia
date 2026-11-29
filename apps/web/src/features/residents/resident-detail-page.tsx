@@ -213,7 +213,7 @@ export function ResidentDetailPage() {
                 </CardHeader>
                 <CardContent className="flex flex-col gap-1 text-sm">
                   <div className="-my-1 flex min-h-11 items-center justify-between gap-2">
-                    <a className="tabular font-medium text-primary underline-offset-4 hover:underline" href={`tel:+${r.contact.phone}`}>
+                    <a className="tabular inline-flex min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline" href={`tel:+${r.contact.phone}`}>
                       {formatPhone(r.contact.phone)}
                     </a>
                     <WhatsappButton phone={r.contact.phone} className="-mr-2" />

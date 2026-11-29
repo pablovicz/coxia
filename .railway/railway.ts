@@ -145,6 +145,8 @@ export default defineRailway((ctx) => {
       VITE_API_URL: 'https://${{api.RAILWAY_PUBLIC_DOMAIN}}',
       // Link do QR code de check-in das salas.
       VITE_RESIDENT_APP_URL: 'https://residente.casakaju.com',
+      // Link do QR code de check-in dos eventos (página no site).
+      VITE_SITE_URL: 'https://casakaju.com',
     },
   });
 

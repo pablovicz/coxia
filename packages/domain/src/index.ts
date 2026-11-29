@@ -27,3 +27,5 @@ export * from './workspace';
 export * from './ai-tracking';
 export * from './quote-requests';
 export * from './tasks';
+export * from './house-events';
+export * from './attendance';

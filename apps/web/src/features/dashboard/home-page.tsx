@@ -56,7 +56,7 @@ export function HomePage() {
         )}
       </section>
 
-      <div className="mt-6 grid gap-4 lg:grid-cols-[3fr_2fr]">
+      <div className="mt-6 grid gap-4 lg:grid-cols-[3fr_2fr] [&>*]:min-w-0">
         <Card>
           <CardHeader className="flex-row items-start justify-between">
             <div>

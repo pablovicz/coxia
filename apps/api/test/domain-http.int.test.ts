@@ -660,3 +660,92 @@ describe('compromissos e calendário da equipe', () => {
     expect(afterCancel.body.appointments.map((a: { id: string }) => a.id)).not.toContain(created.body.id);
   });
 });
+
+describe('eventos', () => {
+  // Hoje no fuso da casa: o check-in só abre perto da data do evento.
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+
+  it('administração cadastra evento, feirantes e café; equipe só registra o público; leitura não vê telefones', async () => {
+    const body = { name: 'Feira HTTP', startsOn: `${year}-04-11`, startTime: '10:00' };
+    await http().post('/house-events').set(as('staff')).send(body).expect(403);
+    await http().post('/house-events').set(as('owner')).send({ ...body, startTime: '10h' }).expect(400);
+    const ev = await http().post('/house-events').set(as('owner')).send(body).expect(201);
+    expect(ev.body).toMatchObject({ name: 'Feira HTTP', endsOn: `${year}-04-11`, status: 'scheduled', vendors: [] });
+
+    const vendorBody = { newContact: { name: 'Lia Bordados', phone: '11966665555' }, feeCents: 12000, publicName: 'Lia Bordados' };
+    await http().post(`/house-events/${ev.body.id}/vendors`).set(as('staff')).send(vendorBody).expect(403);
+    await http().post(`/house-events/${ev.body.id}/vendors`).set(as('owner')).send({ feeCents: 100 }).expect(400);
+    const vendor = await http().post(`/house-events/${ev.body.id}/vendors`).set(as('owner')).send(vendorBody).expect(201);
+    expect(vendor.body).toMatchObject({ feeCents: 12000, income: { status: 'expected', amountCents: 12000 } });
+    await http().post(`/house-events/${ev.body.id}/vendors`).set(as('owner')).send({ ...vendorBody, newContact: undefined, contactId: vendor.body.contact.id }).expect(409);
+
+    // A taxa aparece nas entradas do mês, ligada ao evento, e não pode ser alterada por lá.
+    const list = await http().get(`/incomes?competence=${year}-04`).set(as('owner')).expect(200);
+    expect(list.body.find((i: { id: string }) => i.id === vendor.body.income.id)).toMatchObject({ source: 'event_vendor_fee', houseEvent: { id: ev.body.id, name: 'Feira HTTP' } });
+    await http().patch(`/incomes/${vendor.body.income.id}`).set(as('owner')).send({ amountCents: 1 }).expect(422);
+    await http().post('/incomes').set(as('owner')).send({ source: 'event_cafe', description: 'x', amountCents: 100, expectedOn: `${year}-04-11` }).expect(400);
+    await http().post(`/incomes/${vendor.body.income.id}/receive`).set(as('owner')).send({}).expect(200);
+    await http().delete(`/house-events/${ev.body.id}/vendors/${vendor.body.id}`).set(as('owner')).expect(409);
+
+    await http().put(`/house-events/${ev.body.id}/cafe-sales`).set(as('staff')).send({ cents: 5000 }).expect(403);
+    const cafe = await http().put(`/house-events/${ev.body.id}/cafe-sales`).set(as('owner')).send({ cents: 45000 }).expect(200);
+    expect(cafe.body.totals).toMatchObject({ feesReceivedCents: 12000, cafeCents: 45000, receivedCents: 57000 });
+
+    await http().put(`/house-events/${ev.body.id}/audience`).set(as('viewer')).send({ count: 10 }).expect(403);
+    const aud = await http().put(`/house-events/${ev.body.id}/audience`).set(as('staff')).send({ count: 210 }).expect(200);
+    expect(aud.body.audienceCount).toBe(210);
+
+    const asViewer = await http().get(`/house-events/${ev.body.id}`).set(as('viewer')).expect(200);
+    expect(asViewer.body.vendors[0].contact.phone).toBe('');
+    const asOwner = await http().get(`/house-events/${ev.body.id}`).set(as('owner')).expect(200);
+    expect(asOwner.body.vendors[0].contact.phone).toMatch(/^55\d+$/);
+    const years = await http().get(`/house-events?year=${year}`).set(as('viewer')).expect(200);
+    expect(years.body.map((e: { id: string }) => e.id)).toContain(ev.body.id);
+
+    await http().delete(`/house-events/${ev.body.id}`).set(as('owner')).expect(409);
+    await http().post(`/house-events/${ev.body.id}/cancel`).set(as('staff')).expect(403);
+    await http().post(`/house-events/${ev.body.id}/cancel`).set(as('owner')).expect(200);
+  });
+
+  it('página pública do QR code: sem login, sem telefone nem valores; check-in com honeypot', async () => {
+    // Número que nenhum outro teste usa (repetido, o feirante seria o contato que já existe).
+    const phone = `1193${String(Date.now()).slice(-7)}`;
+    const ev = await http().post('/house-events').set(as('owner')).send({ name: 'Feira Pública', startsOn: today }).expect(201);
+    await http().post(`/house-events/${ev.body.id}/vendors`).set(as('owner')).send({ newContact: { name: 'Rui', phone }, feeCents: 9900, description: 'Xilogravura' }).expect(201);
+
+    const page = await http().get(`/public/house-events/${ev.body.checkinCode}`).expect(200);
+    expect(page.body).toMatchObject({ name: 'Feira Pública', checkinOpen: true, vendors: [{ name: 'Rui', description: 'Xilogravura' }] });
+    expect(JSON.stringify(page.body)).not.toMatch(new RegExp(`9900|${phone}|organization`, 'i'));
+    await http().get('/public/house-events/naoexiste').expect(404);
+
+    await http().post(`/public/house-events/${ev.body.checkinCode}/check-ins`).send({ rating: 9 }).expect(400);
+    await http().post(`/public/house-events/${ev.body.checkinCode}/check-ins`).send({ name: 'Ana', rating: 5, comment: 'Amei' }).expect(201);
+    // Robô (honeypot preenchido): "ok" sem gravar.
+    await http().post(`/public/house-events/${ev.body.checkinCode}/check-ins`).send({ rating: 1, website: 'http://spam' }).expect(201);
+
+    const rows = await http().get(`/house-events/${ev.body.id}/check-ins`).set(as('staff')).expect(200);
+    expect(rows.body.map((r: { name: string | null; rating: number }) => [r.name, r.rating])).toEqual([['Ana', 5]]);
+    const hidden = await http().get(`/house-events/${ev.body.id}/check-ins`).set(as('viewer')).expect(200);
+    expect(hidden.body[0]).toMatchObject({ name: null, rating: 5, comment: 'Amei' });
+  });
+});
+
+describe('presença da administração', () => {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+
+  it('owner marca a própria presença e vê o mês; staff e leitura não acessam', async () => {
+    await http().put('/attendance').set(as('staff')).send({ date: today, period: 'morning', present: true }).expect(403);
+    await http().get(`/attendance?month=${today.slice(0, 7)}`).set(as('viewer')).expect(403);
+    await http().put('/attendance').set(as('owner')).send({ date: today, period: 'noite', present: true }).expect(400);
+    await http().put('/attendance').set(as('owner')).send({ date: today, period: 'evening', present: true }).expect(200);
+    await http().put('/attendance').set(as('owner')).send({ date: `${year}-01-01`, period: 'evening', present: true }).expect(422);
+
+    const month = await http().get(`/attendance?month=${today.slice(0, 7)}`).set(as('owner')).expect(200);
+    expect(month.body.entries).toEqual([expect.objectContaining({ date: today, period: 'evening' })]);
+    // Toda a administração aparece (inclusive quem não marcou); staff e leitura, não.
+    const byName = Object.fromEntries(month.body.members.map((m: { name: string; days: number; periods: number }) => [m.name, [m.days, m.periods]]));
+    expect(byName.owner).toEqual([1, 1]);
+    expect(Object.keys(byName)).not.toContain('staff');
+    expect(Object.keys(byName)).not.toContain('viewer');
+  });
+});

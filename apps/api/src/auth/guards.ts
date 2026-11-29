@@ -19,6 +19,8 @@ interface StaffPayload {
   kind?: undefined;
   /** Emitido em (segundos), preenchido pelo JWT. */
   iat?: number;
+  /** Emitido em (ms): separa o token emitido no mesmo segundo da troca de senha. */
+  iatMs?: number;
 }
 
 /** Token do residente (workspace). */
@@ -29,6 +31,14 @@ export interface ResidentPayload {
   kind: 'resident';
   /** Emitido em (segundos), preenchido pelo JWT. */
   iat?: number;
+  /** Emitido em (ms): separa o token emitido no mesmo segundo da troca de senha. */
+  iatMs?: number;
+}
+
+/** Token emitido antes de `validFrom` (senha trocada/redefinida). Tokens antigos, sem `iatMs`, comparam em segundos. */
+export function issuedBefore(payload: { iat?: number; iatMs?: number }, validFrom: Date): boolean {
+  if (payload.iatMs !== undefined) return payload.iatMs < validFrom.getTime();
+  return (payload.iat ?? 0) < Math.floor(validFrom.getTime() / 1000);
 }
 
 /** Ticket de curta duração para abrir o SSE (EventSource não manda Authorization). Nunca vale em rota HTTP. */
@@ -86,7 +96,7 @@ export class JwtAuthGuard implements CanActivate {
     if (!member || member.userId !== payload.sub || member.organizationId !== payload.org) throw new UnauthorizedException();
     // Senha redefinida depois que este token foi emitido: precisa entrar de novo.
     const validFrom = member.user.sessionsValidFrom;
-    if (validFrom && (payload.iat ?? 0) < Math.floor(validFrom.getTime() / 1000)) throw new UnauthorizedException();
+    if (validFrom && issuedBefore(payload, validFrom)) throw new UnauthorizedException();
     req.user = { userId: payload.sub, organizationId: payload.org, memberId: payload.mid, role: member.role };
     return true;
   }
@@ -101,7 +111,7 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException();
     }
     // Senha trocada/redefinida depois que este token foi emitido: precisa entrar de novo.
-    if (account.sessionsValidFrom && (payload.iat ?? 0) < Math.floor(account.sessionsValidFrom.getTime() / 1000)) throw new UnauthorizedException();
+    if (account.sessionsValidFrom && issuedBefore(payload, account.sessionsValidFrom)) throw new UnauthorizedException();
     if (account.mustChangePassword && !allowPending) {
       throw new ForbiddenException({ statusCode: 403, code: 'forbidden', message: 'Troque a senha provisória para continuar', details: { code: 'password_change_required' } });
     }

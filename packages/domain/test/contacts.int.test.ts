@@ -112,7 +112,7 @@ describe('busca de contatos', () => {
     // No grupo Lume agora: João e Ana (equipe). Carla saiu.
     const inLume = await contacts.list(orgId, { groupId: lume });
     expect(inLume.items.map((c) => c.phone).sort()).toEqual([ph(1), TEAM_PHONE].sort());
-    expect(inLume.items.find((c) => c.phone === TEAM_PHONE)!.member).toEqual({ name: 'Ana Admin', role: 'admin' });
+    expect(inLume.items.find((c) => c.phone === TEAM_PHONE)!.member).toMatchObject({ name: 'Ana Admin', role: 'admin' });
 
     expect((await contacts.list(orgId, { q: '%%' })).items).toEqual([]);
     const all = await contacts.list(orgId);

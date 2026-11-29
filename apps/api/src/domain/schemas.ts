@@ -268,3 +268,60 @@ export const completeTeamTaskSchema = z.object({
 });
 
 export const teamTaskNoteSchema = z.object({ body: z.string().min(1).max(4000) });
+
+// ───────────── Eventos ─────────────
+
+export const houseEventSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  description: z.string().max(4000).nullish(),
+  startsOn: isoDate,
+  endsOn: isoDate.nullish(),
+  startTime: hhmm.nullish(),
+  endTime: hhmm.nullish(),
+});
+
+export const houseEventPatchSchema = houseEventSchema.partial();
+
+export const houseEventsQuery = z.object({
+  year: z.coerce.number().int().min(2000).max(2100).optional(),
+});
+
+const houseEventVendorFields = {
+  feeCents: z.number().int().min(0).max(100_000_000),
+  publicName: z.string().max(200).nullish(),
+  description: z.string().max(200).nullish(),
+};
+
+/** Feirante: contato existente (`contactId`) ou novo (`newContact`: nome + WhatsApp). */
+export const houseEventVendorSchema = z
+  .object({
+    ...houseEventVendorFields,
+    contactId: z.string().min(1).max(40).optional(),
+    newContact: z.object({ name: z.string().trim().min(1).max(120), phone: z.string().min(8).max(30) }).optional(),
+  })
+  .refine((b) => !!b.contactId !== !!b.newContact, { message: 'Escolha um contato ou cadastre um novo feirante' });
+
+export const houseEventVendorPatchSchema = z.object(houseEventVendorFields).partial();
+
+export const cafeSalesSchema = z.object({ cents: z.number().int().min(0).max(100_000_000).nullable() });
+
+export const audienceSchema = z.object({ count: z.number().int().min(0).max(1_000_000).nullable() });
+
+/** Check-in pela página do QR code (site, sem login). */
+export const publicCheckinSchema = z.object({
+  name: z.string().max(80).nullish(),
+  rating: z.number().int().min(1).max(5),
+  comment: z.string().max(1000).nullish(),
+  /** Campo escondido no site: gente não preenche, robô sim. */
+  website: z.string().max(500).optional(),
+});
+
+// ───────────── Presença da administração ─────────────
+
+export const attendanceQuery = z.object({ month: competence });
+
+export const attendanceMarkSchema = z.object({
+  date: isoDate,
+  period: z.enum(['morning', 'afternoon', 'evening']),
+  present: z.boolean(),
+});

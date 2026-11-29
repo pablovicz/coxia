@@ -22,7 +22,8 @@ CMD ["pnpm", "--filter", "@coxia/web", "dev"]
 FROM deps AS build
 ARG VITE_API_URL
 ARG VITE_RESIDENT_APP_URL=https://residente.casakaju.com
-ENV VITE_API_URL=${VITE_API_URL} VITE_RESIDENT_APP_URL=${VITE_RESIDENT_APP_URL}
+ARG VITE_SITE_URL=https://casakaju.com
+ENV VITE_API_URL=${VITE_API_URL} VITE_RESIDENT_APP_URL=${VITE_RESIDENT_APP_URL} VITE_SITE_URL=${VITE_SITE_URL}
 COPY packages/ui packages/ui
 COPY apps/web apps/web
 RUN test -n "$VITE_API_URL" || (echo "VITE_API_URL é obrigatório no build" && exit 1) \

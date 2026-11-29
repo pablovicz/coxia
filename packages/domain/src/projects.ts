@@ -398,7 +398,9 @@ export class ProjectService {
   ) {
     const org = await getOrganization(this.db, organizationId);
     const title = projectTitleFromGroupName(input.title ?? '', org.projectGroupPrefix).trim();
-    if (!title || normalizeText(title) === normalizeText(org.projectGroupPrefix)) throw new DomainError('validation', 'Informe o nome do projeto');
+    // Só o prefixo (com ou sem separador, ex.: "PROJETO - "): falta o nome.
+    const bare = (s: string) => normalizeText(s).replace(/[\s\-‒–—―:|]+/g, '');
+    if (!title || bare(title) === bare(org.projectGroupPrefix)) throw new DomainError('validation', 'Informe o nome do projeto');
     if (title.length > 80) throw new DomainError('validation', 'Nome do projeto muito longo (até 80 caracteres)');
     if (input.estimatedBudgetCents != null && (!Number.isInteger(input.estimatedBudgetCents) || input.estimatedBudgetCents < 0)) {
       throw new DomainError('validation', 'Orçamento inválido');

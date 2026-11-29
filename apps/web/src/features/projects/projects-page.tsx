@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, FolderKanban, ListChecks, Plus, Users } from 'lucide-react';
+import { ChevronRight, FolderKanban, ListChecks, Plus, Store, Users } from 'lucide-react';
 import { useState } from 'react';
 import { DateTime } from 'luxon';
 import { Link, useSearchParams } from 'react-router';
@@ -57,6 +57,12 @@ export function ProjectsPage() {
             <Button variant="outline" asChild>
               <Link to="/tarefas">
                 <ListChecks aria-hidden /> Tarefas
+              </Link>
+            </Button>
+            {/* No celular, Eventos não está na barra inferior. */}
+            <Button variant="outline" asChild className="lg:hidden">
+              <Link to="/eventos">
+                <Store aria-hidden /> Eventos
               </Link>
             </Button>
             {admin ? (
