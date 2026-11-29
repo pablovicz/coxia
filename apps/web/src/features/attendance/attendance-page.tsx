@@ -1,6 +1,7 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
+import { monthGrid, WEEKDAY_HEADERS } from '@coxia/ui/calendar/calendar';
 import { toast } from 'sonner';
 import { PageHeader } from '@coxia/ui/components/empty-state';
 import { Button } from '@coxia/ui/components/ui/button';
@@ -11,7 +12,7 @@ import { cn } from '@coxia/ui/lib/utils';
 import { UserAvatar } from '@/components/user-avatar';
 import { api, apiSend, type AttendanceMonth, type AttendancePeriod } from '@/lib/api';
 import { useAuth } from '@/providers/auth-provider';
-import { dayLabel, daysDesc, monthDays, monthTitle, PERIODS, presenceKey, presenceSet, shiftMonth } from './attendance-utils';
+import { dayLabel, daysDesc, dayTitle, monthTitle, PERIODS, periodsByDay, periodsText, presenceKey, presenceSet, shiftMonth } from './attendance-utils';
 
 const BACKFILL_DAYS = 7;
 
@@ -43,13 +44,13 @@ export function AttendancePage() {
           <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
             <div>
               <CardTitle>{monthTitle(month)}</CardTitle>
-              <CardDescription>Dias e períodos de toda a administração.</CardDescription>
+              <CardDescription>Seus dias na Kaju e quem mais da administração veio.</CardDescription>
             </div>
             <div className="flex items-center gap-1" role="group" aria-label="Mês">
               <Button variant="ghost" size="icon" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Mês anterior">
                 <ChevronLeft aria-hidden />
               </Button>
-              <Button variant="ghost" size="icon" onClick={() => setMonth(shiftMonth(month, 1))} disabled={month >= thisMonth} aria-label="Próximo mês">
+              <Button variant="ghost" size="icon" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Próximo mês">
                 <ChevronRight aria-hidden />
               </Button>
             </div>
@@ -62,7 +63,7 @@ export function AttendancePage() {
                 Não foi possível carregar a presença.
               </p>
             ) : (
-              <MonthTable data={current.data} today={today} />
+              <MonthCalendar data={current.data} today={today} memberId={session?.user.memberId} />
             )}
           </CardContent>
         </Card>
@@ -130,11 +131,11 @@ function MyAttendance({ memberId, today, from, months, loading }: { memberId: st
   );
 }
 
-/** Totais por pessoa e, por dia, os períodos de cada uma (M, T, N). */
-function MonthTable({ data, today }: { data: AttendanceMonth; today: string }) {
-  const present = presenceSet(data.entries);
-  const days = monthDays(data.month, today);
+/** Totais por pessoa e o calendário do mês: ✓/✗ da própria presença e as fotos de quem mais veio. */
+function MonthCalendar({ data, today, memberId }: { data: AttendanceMonth; today: string; memberId: string | undefined }) {
+  const byDay = periodsByDay(data.entries);
   if (!data.members.length) return <p className="text-sm text-muted-foreground">Ninguém da administração ainda.</p>;
+  const others = data.members.filter((m) => m.memberId !== memberId);
   return (
     <div className="grid gap-5">
       <ul className="flex flex-wrap gap-3" aria-label="Totais do mês">
@@ -142,7 +143,10 @@ function MonthTable({ data, today }: { data: AttendanceMonth; today: string }) {
           <li key={m.memberId} className="flex items-center gap-2.5 rounded-md border px-3 py-2">
             <UserAvatar userId={m.userId} name={m.name} version={m.avatarUpdatedAt} className="size-8 text-xs" />
             <div className="leading-tight">
-              <p className="text-sm font-medium">{m.name}</p>
+              <p className="text-sm font-medium">
+                {m.name}
+                {m.memberId === memberId ? <span className="font-normal text-muted-foreground"> (você)</span> : null}
+              </p>
               <p className="tabular text-xs text-muted-foreground">
                 {m.days} {m.days === 1 ? 'dia' : 'dias'} · {m.periods} {m.periods === 1 ? 'período' : 'períodos'}
               </p>
@@ -150,57 +154,111 @@ function MonthTable({ data, today }: { data: AttendanceMonth; today: string }) {
           </li>
         ))}
       </ul>
-      {days.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Este mês ainda não começou.</p>
-      ) : (
-        <div className="-mx-5 overflow-x-auto px-5">
-          <table className="w-full min-w-max border-separate border-spacing-0 text-sm">
-            <caption className="sr-only">Presença por dia: M manhã, T tarde, N noite</caption>
-            <thead>
-              <tr>
-                <th scope="col" className="sticky left-0 bg-card py-2 pr-4 text-left font-medium text-muted-foreground">
-                  Dia
-                </th>
-                {data.members.map((m) => (
-                  <th key={m.memberId} scope="col" className="px-2 py-2 text-left font-medium">
-                    {m.name.split(' ')[0]}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {days.map((date) => {
-                const any = data.members.some((m) => PERIODS.some((p) => present.has(presenceKey(m.memberId, date, p.id))));
-                return (
-                  <tr key={date} className={cn(!any && 'text-muted-foreground')}>
-                    <th scope="row" className="sticky left-0 border-t bg-card py-2 pr-4 text-left font-normal">
-                      {dayLabel(date, today)}
-                    </th>
-                    {data.members.map((m) => {
-                      const marked = PERIODS.filter((p) => present.has(presenceKey(m.memberId, date, p.id)));
-                      return (
-                        <td key={m.memberId} className="border-t px-2 py-2">
-                          <span className="sr-only">{marked.length ? marked.map((p) => p.label).join(', ') : 'Ausente'}</span>
-                          <span aria-hidden className="flex gap-1">
-                            {PERIODS.map((p) => {
-                              const on = marked.includes(p);
-                              return (
-                                <span key={p.id} title={p.label} className={cn('grid size-6 place-items-center rounded text-[11px] font-semibold', on ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground/60')}>
-                                  {p.short}
-                                </span>
-                              );
-                            })}
-                          </span>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+
+      <div className="rounded-lg border">
+        <div className="grid grid-cols-7 border-b text-center text-xs font-semibold text-muted-foreground" aria-hidden>
+          {WEEKDAY_HEADERS.map((w) => (
+            <div key={w} className="py-2">
+              {w}
+            </div>
+          ))}
         </div>
-      )}
+        <ol className="grid grid-cols-7" aria-label={`Presença em ${monthTitle(data.month).toLowerCase()}`}>
+          {monthGrid(`${data.month}-01`).map(({ date, inMonth }, index) => {
+            // Colunas da borda: a dica abre para dentro (não vaza da tela no celular).
+            const col = index % 7;
+            const align: TipAlign = col <= 1 ? 'start' : col >= 5 ? 'end' : 'center';
+            if (!inMonth) return <li key={date} aria-hidden className="min-h-16 border-b border-r bg-muted/40 [&:nth-child(7n)]:border-r-0 lg:min-h-24" />;
+            const day = byDay.get(date);
+            const mine = (memberId && day?.get(memberId)) || [];
+            const came = others.filter((m) => day?.has(m.memberId));
+            const past = date <= today;
+            const label = [
+              dayTitle(date),
+              past ? (mine.length ? `você veio (${periodsText(mine)})` : 'você não veio') : null,
+              ...came.map((m) => `${m.name} (${periodsText(day!.get(m.memberId)!)})`),
+            ]
+              .filter(Boolean)
+              .join('; ');
+            return (
+              <li key={date} aria-label={label} className="flex min-h-16 min-w-0 flex-col gap-1 border-b border-r p-1 [&:nth-child(7n)]:border-r-0 lg:min-h-24 lg:p-1.5">
+                <div className="flex items-center justify-between lg:gap-1">
+                  <span className={cn('tabular grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold lg:size-6 lg:text-xs', date === today && 'bg-primary text-primary-foreground')}>
+                    {Number(date.slice(8, 10))}
+                  </span>
+                  {past ? (
+                    <Tip align={align} text={mine.length ? `Você: ${periodsText(mine)}` : 'Você não marcou presença'}>
+                      {mine.length ? (
+                        <span className="grid size-4 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground lg:size-5">
+                          <Check className="size-2.5 lg:size-3.5" strokeWidth={3} aria-hidden />
+                        </span>
+                      ) : (
+                        <span className="grid size-4 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground lg:size-5">
+                          <X className="size-2.5 lg:size-3.5" strokeWidth={3} aria-hidden />
+                        </span>
+                      )}
+                    </Tip>
+                  ) : null}
+                </div>
+                {came.length ? (
+                  <div className="mt-auto flex flex-wrap items-center gap-0.5 lg:gap-0 lg:-space-x-1.5">
+                    {came.slice(0, MAX_FACES).map((m) => (
+                      <Tip key={m.memberId} align={align} text={`${m.name}: ${periodsText(day!.get(m.memberId)!)}`}>
+                        <UserAvatar userId={m.userId} name={m.name} version={m.avatarUpdatedAt} className="size-5 text-[9px] ring-2 ring-card lg:size-7 lg:text-[10px]" />
+                      </Tip>
+                    ))}
+                    {came.length > MAX_FACES ? (
+                      <Tip align={align} text={came.slice(MAX_FACES).map((m) => `${m.name}: ${periodsText(day!.get(m.memberId)!)}`).join(' · ')}>
+                        <span className="tabular grid size-5 place-items-center rounded-full bg-muted text-[9px] font-semibold ring-2 ring-card lg:size-7 lg:text-[10px]">
+                          +{came.length - MAX_FACES}
+                        </span>
+                      </Tip>
+                    ) : null}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-hidden>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="grid size-4 place-items-center rounded-full bg-primary text-primary-foreground">
+            <Check size={10} strokeWidth={3} />
+          </span>
+          Você veio
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="grid size-4 place-items-center rounded-full bg-muted">
+            <X size={10} strokeWidth={3} />
+          </span>
+          Você não veio
+        </span>
+        <span>Fotos: quem mais da administração veio (toque ou passe o mouse para ver os períodos)</span>
+      </p>
     </div>
+  );
+}
+
+const MAX_FACES = 3;
+
+type TipAlign = 'start' | 'center' | 'end';
+const TIP_ALIGN: Record<TipAlign, string> = { start: 'left-0', center: 'left-1/2 -translate-x-1/2', end: 'right-0' };
+
+/** Dica ao passar o mouse (ou focar pelo teclado/tocar): os períodos daquela pessoa no dia. */
+function Tip({ text, align = 'center', children }: { text: string; align?: TipAlign; children: ReactNode }) {
+  return (
+    <span tabIndex={0} className="group/tip relative inline-flex rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      {children}
+      <span
+        role="tooltip"
+        className={cn(
+          'pointer-events-none absolute bottom-full z-20 mb-1.5 hidden w-max max-w-48 rounded-md bg-foreground px-2 py-1 text-xs font-medium text-background shadow-md group-hover/tip:block group-focus/tip:block',
+          TIP_ALIGN[align],
+        )}
+      >
+        {text}
+      </span>
+    </span>
   );
 }

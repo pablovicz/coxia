@@ -1,15 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { dayLabel, daysDesc, monthDays, monthTitle, presenceKey, presenceSet, shiftMonth } from './attendance-utils';
+import { dayLabel, daysDesc, dayTitle, monthTitle, periodsByDay, periodsText, presenceKey, presenceSet, shiftMonth } from './attendance-utils';
 
 describe('presença: dias', () => {
   it('dias do mais recente ao mais antigo, cruzando o mês', () => {
     expect(daysDesc('2026-11-29', '2026-12-02')).toEqual(['2026-12-02', '2026-12-01', '2026-11-30', '2026-11-29']);
   });
 
-  it('mês atual até hoje; mês passado inteiro; mês futuro vazio', () => {
-    expect(monthDays('2026-11', '2026-11-03')).toEqual(['2026-11-03', '2026-11-02', '2026-11-01']);
-    expect(monthDays('2026-02', '2026-11-28')).toHaveLength(28);
-    expect(monthDays('2026-12', '2026-11-28')).toEqual([]);
+  it('períodos por dia e pessoa, em ordem; texto dos períodos', () => {
+    const byDay = periodsByDay([
+      { memberId: 'a', date: '2026-11-06', period: 'evening' },
+      { memberId: 'a', date: '2026-11-06', period: 'morning' },
+      { memberId: 'b', date: '2026-11-06', period: 'afternoon' },
+    ]);
+    expect(byDay.get('2026-11-06')?.get('a')).toEqual(['morning', 'evening']);
+    expect(byDay.get('2026-11-05')).toBeUndefined();
+    expect(periodsText(['afternoon'])).toBe('tarde');
+    expect(periodsText(['evening', 'morning'])).toBe('manhã e noite');
+    expect(periodsText(['morning', 'afternoon', 'evening'])).toBe('manhã, tarde e noite');
+    expect(dayTitle('2026-11-06')).toBe('sexta, 6 de novembro');
   });
 
   it('rótulos e meses', () => {
