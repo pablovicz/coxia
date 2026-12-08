@@ -398,6 +398,42 @@ function EndDialog({ contract, onClose }: { contract: ResidentContract; onClose:
   );
 }
 
+function RemoveDialog({ contract, onClose }: { contract: ResidentContract; onClose: () => void }) {
+  const qc = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () => apiSend(`/contracts/${contract.id}`, 'DELETE'),
+    onSuccess: () => {
+      toast.success('Contrato removido.');
+      void qc.invalidateQueries({ queryKey: ['contracts', contract.residentId] });
+      void qc.invalidateQueries({ queryKey: ['resident', contract.residentId] });
+      onClose();
+    },
+    onError: (err) => toast.error(err instanceof ApiBodyError ? err.message : 'Não foi possível remover.'),
+  });
+  return (
+    <Dialog
+      open
+      onOpenChange={(v) => !v && onClose()}
+      title="Remover contrato?"
+      description={`${contract.space.name} · para contrato cadastrado por engano.`}
+      footer={
+        <div className="flex w-full justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Voltar
+          </Button>
+          <Button variant="destructive" loading={remove.isPending} onClick={() => remove.mutate()}>
+            Remover
+          </Button>
+        </div>
+      }
+    >
+      <p className="text-sm text-muted-foreground">
+        O contrato some do residente, com os ajustes de saldo e as mensalidades ainda não pagas. Não dá para desfazer. Se o contrato já teve mensalidade paga ou reservas, use Encerrar.
+      </p>
+    </Dialog>
+  );
+}
+
 /** Seção "Contratos de horas" do detalhe do residente. */
 export function ResidentContracts({ residentId, admin, tz }: { residentId: string; admin: boolean; tz: string }) {
   const q = useQuery({ queryKey: ['contracts', residentId], queryFn: () => api<ResidentContract[]>(`/residents/${residentId}/contracts`) });
@@ -405,6 +441,7 @@ export function ResidentContracts({ residentId, admin, tz }: { residentId: strin
   const [adjusting, setAdjusting] = useState<ResidentContract | null>(null);
   const [statement, setStatement] = useState<ResidentContract | null>(null);
   const [ending, setEnding] = useState<ResidentContract | null>(null);
+  const [removing, setRemoving] = useState<ResidentContract | null>(null);
 
   async function openFile(c: ResidentContract) {
     const tab = window.open('', '_blank');
@@ -494,6 +531,11 @@ export function ResidentContracts({ residentId, admin, tz }: { residentId: strin
                       </Button>
                     </>
                   ) : null}
+                  {admin ? (
+                    <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setRemoving(c)}>
+                      Remover
+                    </Button>
+                  ) : null}
                 </div>
               </li>
             ))}
@@ -504,6 +546,7 @@ export function ResidentContracts({ residentId, admin, tz }: { residentId: strin
       {adjusting ? <AdjustDialog contract={adjusting} onClose={() => setAdjusting(null)} /> : null}
       {statement ? <StatementDialog contract={statement} tz={tz} onClose={() => setStatement(null)} /> : null}
       {ending ? <EndDialog contract={ending} onClose={() => setEnding(null)} /> : null}
+      {removing ? <RemoveDialog contract={removing} onClose={() => setRemoving(null)} /> : null}
     </Card>
   );
 }
