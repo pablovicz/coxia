@@ -46,6 +46,11 @@ function needsRelease(b: CycleBalance) {
   return b.grantedMinutes === 0 && (b.payment?.status === 'none' || b.payment?.status === 'pending');
 }
 
+/** Contrato que termina até a data (encerrado hoje, por exemplo): não faz sentido liberar horas. */
+function endingBy(c: ResidentContract, today: string) {
+  return !!c.endsOn && c.endsOn.slice(0, 10) <= today;
+}
+
 function ReleaseButton({ contract, cycle }: { contract: ResidentContract; cycle: string }) {
   const qc = useQueryClient();
   const release = useMutation({
@@ -459,7 +464,9 @@ export function ResidentContracts({ residentId, admin, tz }: { residentId: strin
                           key={b.cycle}
                           b={b}
                           label={i === 0 ? `Ciclo de ${formatCompetence(b.cycle)}` : `${formatCompetence(b.cycle)} (agenda aberta)`}
-                          action={admin && needsRelease(b) && c.balance?.open.some((o) => o.key === b.cycle) ? <ReleaseButton contract={c} cycle={b.cycle} /> : undefined}
+                          action={
+                            admin && needsRelease(b) && !endingBy(c, todayIn(tz)) && c.balance?.open.some((o) => o.key === b.cycle) ? <ReleaseButton contract={c} cycle={b.cycle} /> : undefined
+                          }
                         />
                       ) : null,
                     )}

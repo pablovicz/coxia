@@ -96,6 +96,13 @@ describe('contrato', () => {
     expect(grants.map((g) => [g.cycle, g.minutes])).toEqual([['2026-11', 600]]);
     expect((await contracts.balance(orgId, contractId, NOW)).cycles[0]).toMatchObject({ availableMinutes: 600, payment: { status: 'paid' } });
 
+    // Segundo contrato vigente na mesma sala, com período que cruza o atual: recusado.
+    await expectDomainError(
+      contracts.create(orgId, lumeId, { spaceId, monthlyMinutes: 600, monthlyAmountCents: 90000, cycleDay: 5, bookingOpensDay: 4, startsOn: '2026-12-01' }, staff, NOW),
+      'conflict',
+      'contract_overlap',
+    );
+
     // Contrato sem mensalidade: horas sem depender de pagamento.
     xpoContractId = (await contracts.create(orgId, xpoId, { spaceId, monthlyMinutes: 4 * 60, cycleDay: 1, bookingOpensDay: 25, startsOn: '2026-11-01' }, staff, NOW)).id;
   });
@@ -122,6 +129,8 @@ describe('contrato', () => {
     await contracts.runMaintenance(NOW);
     expect((await db.income.findUniqueOrThrow({ where: { id: old.id } })).status).toBe('cancelled');
     await contracts.end(orgId, late.id, null, staff, NOW);
+    // Encerrado hoje: não libera mais horas.
+    await expectDomainError(contracts.releaseHours(orgId, late.id, '2026-11', staff, NOW), 'validation', 'contract_ending');
   });
 
   it('o job é idempotente; na virada, o próximo ciclo só ganha horas depois de pago', async () => {

@@ -154,6 +154,7 @@ export class ResidentContractService {
     const resident = await this.db.resident.findFirst({ where: { id: residentId, organizationId } });
     if (!resident) throw new DomainError('not_found', 'Residente não encontrado');
     const data = await this.validate(organizationId, input);
+    await this.assertNoOverlap(residentId, data, null);
     const created = await this.db.$transaction(async (tx) => {
       const c = await tx.residentContract.create({ data: { organizationId, residentId, ...data, createdAt: now }, include: contractInclude });
       await audit(tx, organizationId, actor, 'contract.create', 'resident_contract', c.id, { after: c });
@@ -185,6 +186,7 @@ export class ResidentContractService {
       ...patch,
     };
     const data = await this.validate(organizationId, merged);
+    if (before.status === 'active') await this.assertNoOverlap(before.residentId, data, id);
     if (data.spaceId !== before.spaceId) {
       const future = await this.db.bookingOccurrence.count({ where: { booking: { contractId: id }, status: { not: 'cancelled' }, startAt: { gt: now } } });
       if (future) throw new DomainError('validation', 'Cancele as reservas futuras antes de trocar a sala do contrato', { code: 'contract_has_bookings' });
@@ -269,8 +271,10 @@ export class ResidentContractService {
   async releaseHours(organizationId: string, id: string, cycle: string, actor: Actor, now = new Date()) {
     const org = await getOrganization(this.db, organizationId);
     const contract = await this.get(organizationId, id);
-    if (contract.status !== 'active') throw new DomainError('validation', 'Contrato encerrado');
     const today = localDateOf(now, org.timezone);
+    if (contract.status !== 'active' || (contract.endsOn && toIsoDate(contract.endsOn) <= today)) {
+      throw new DomainError('validation', 'Contrato encerrado ou terminando hoje: não há horas a liberar', { code: 'contract_ending' });
+    }
     if (!openCycles(contractTerms(contract), today).some((c) => c.key === cycle)) {
       throw new DomainError('validation', 'Só dá para liberar as horas do ciclo atual ou do próximo já aberto');
     }
@@ -443,6 +447,27 @@ export class ResidentContractService {
 
   private changed(c: { organizationId: string; id: string; residentId: string; spaceId: string }) {
     emit(this.events, { organizationId: c.organizationId, type: 'contract.changed', contractId: c.id, residentId: c.residentId, spaceId: c.spaceId });
+  }
+
+  /** Um residente não tem dois contratos vigentes na mesma sala com períodos que se cruzam. */
+  private async assertNoOverlap(residentId: string, data: { spaceId: string; startsOn: Date; endsOn: Date | null }, exceptId: string | null) {
+    const other = await this.db.residentContract.findFirst({
+      where: {
+        residentId,
+        spaceId: data.spaceId,
+        status: 'active',
+        ...(exceptId ? { id: { not: exceptId } } : {}),
+        ...(data.endsOn ? { startsOn: { lte: data.endsOn } } : {}),
+        OR: [{ endsOn: null }, { endsOn: { gte: data.startsOn } }],
+      },
+      select: { id: true, space: { select: { name: true } } },
+    });
+    if (other) {
+      throw new DomainError('conflict', `${other.space.name}: já existe um contrato vigente deste residente nesse período. Edite ou encerre o atual.`, {
+        code: 'contract_overlap',
+        contractId: other.id,
+      });
+    }
   }
 
   private async validate(organizationId: string, input: ContractInput) {
