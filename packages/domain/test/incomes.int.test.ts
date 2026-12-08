@@ -63,7 +63,7 @@ describe('aluguel mensal das salas', () => {
   let salaId: string;
 
   it('sala alugada gera a entrada do mês e do próximo, uma vez só', async () => {
-    const sala = await spaces.create(orgId, { name: 'Ateliê', status: 'monthly_rental', rentAmountCents: 180000, rentDueDay: 10, tenantName: 'Coletivo Barro' }, actor);
+    const sala = await spaces.create(orgId, { name: 'Ateliê', status: 'monthly_rental', rentAmountCents: 180000, rentDueDay: 10, tenantName: 'Coletivo Barro' }, actor, NOW);
     salaId = sala.id;
     await incomes.generateRentals(orgId, NOW);
     await incomes.generateRentals(orgId, NOW);
