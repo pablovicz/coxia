@@ -25,10 +25,11 @@ export const contractSchema = z.object({
 });
 const endSchema = z.object({ endsOn: isoDate.nullish() });
 const provisionalSchema = z.object({ password: z.string().min(8).max(200) });
+const cycleKey = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const adjustSchema = z.object({
   minutes: z.number().int().multipleOf(30).refine((m) => m !== 0, 'Ajuste diferente de zero'),
   note: z.string().trim().min(1).max(300),
-  cycle: z.string().regex(/^\d{4}-\d{2}$/).nullish(),
+  cycle: cycleKey.nullish(),
 });
 
 const FILE_MAX = 10 * 1024 * 1024;
@@ -79,6 +80,14 @@ export class ContractsController {
   @Post('contracts/:id/adjustments')
   adjust(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(v(adjustSchema)) body: z.infer<typeof adjustSchema>) {
     return this.contracts.adjust(user.organizationId, id, body, webActor(user));
+  }
+
+  /** Libera as horas do ciclo sem esperar a mensalidade (mês sem cobrança ou ainda não pago). */
+  @Roles('owner', 'admin')
+  @Post('contracts/:id/cycles/:cycle/release')
+  @HttpCode(204)
+  async release(@CurrentUser() user: AuthUser, @Param('id') id: string, @Param('cycle', v(cycleKey)) cycle: string) {
+    await this.contracts.releaseHours(user.organizationId, id, cycle, webActor(user));
   }
 
   @Roles('owner', 'admin')

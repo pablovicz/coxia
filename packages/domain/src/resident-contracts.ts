@@ -261,6 +261,30 @@ export class ResidentContractService {
     return grant;
   }
 
+  /**
+   * "Liberar horas": a equipe libera as horas do ciclo sem esperar a mensalidade (mês sem cobrança
+   * porque o contrato foi criado depois do vencimento, ou cobrança ainda não paga). Usa a mesma
+   * chave da concessão mensal: marcar a mensalidade como paga depois não duplica as horas.
+   */
+  async releaseHours(organizationId: string, id: string, cycle: string, actor: Actor, now = new Date()) {
+    const org = await getOrganization(this.db, organizationId);
+    const contract = await this.get(organizationId, id);
+    if (contract.status !== 'active') throw new DomainError('validation', 'Contrato encerrado');
+    const today = localDateOf(now, org.timezone);
+    if (!openCycles(contractTerms(contract), today).some((c) => c.key === cycle)) {
+      throw new DomainError('validation', 'Só dá para liberar as horas do ciclo atual ou do próximo já aberto');
+    }
+    await this.db.$transaction(async (tx) => {
+      const { count } = await tx.hourGrant.createMany({
+        data: [{ contractId: id, cycle, kind: 'monthly', minutes: contract.monthlyMinutes, note: 'Liberadas pela equipe', monthlyKey: `${id}:${cycle}`, actorUserId: actor.userId ?? null }],
+        skipDuplicates: true,
+      });
+      if (!count) throw new DomainError('conflict', 'As horas deste ciclo já foram liberadas', { code: 'hours_already_released' });
+      await audit(tx, organizationId, actor, 'contract.release_hours', 'resident_contract', id, { after: { cycle, minutes: contract.monthlyMinutes } });
+    });
+    emit(this.events, { organizationId, type: 'hours.changed', contractId: id, residentId: contract.residentId });
+  }
+
   async setFile(organizationId: string, id: string, file: { key: string; contentType: string; fileName?: string | null } | null, actor: Actor) {
     const before = await this.get(organizationId, id);
     await this.db.$transaction(async (tx) => {

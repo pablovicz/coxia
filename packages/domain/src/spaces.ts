@@ -154,7 +154,7 @@ export class SpaceService {
     return space;
   }
 
-  async create(organizationId: string, input: SpaceInput & { availability?: OpeningRule[] }, actor: Actor) {
+  async create(organizationId: string, input: SpaceInput & { availability?: OpeningRule[] }, actor: Actor, now = new Date()) {
     const name = input.name.trim();
     if (!name) throw new DomainError('validation', 'Informe o nome da sala');
     validateLook(input);
@@ -191,7 +191,7 @@ export class SpaceService {
       return space;
     });
     // Sala já cadastrada como alugada: o aluguel do mês vira entrada prevista.
-    if (created.status === 'monthly_rental') await new IncomeService(this.db).syncRentalsOfSpace(organizationId, created.id);
+    if (created.status === 'monthly_rental') await new IncomeService(this.db).syncRentalsOfSpace(organizationId, created.id, now);
     return created;
   }
 
