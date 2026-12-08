@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FilePlus2, FileText, Plus } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, type ReactNode, useState } from 'react';
 import { toast } from 'sonner';
 import { EmptyState } from '@coxia/ui/components/empty-state';
 import { Badge } from '@coxia/ui/components/ui/badge';
@@ -41,7 +41,30 @@ export function parseHours(raw: string): number | null {
   return minutes;
 }
 
-function CycleLine({ b, label }: { b: CycleBalance; label: string }) {
+/** Mês com mensalidade ainda sem horas (sem cobrança ou não pago): a equipe pode liberar com um clique. */
+function needsRelease(b: CycleBalance) {
+  return b.grantedMinutes === 0 && (b.payment?.status === 'none' || b.payment?.status === 'pending');
+}
+
+function ReleaseButton({ contract, cycle }: { contract: ResidentContract; cycle: string }) {
+  const qc = useQueryClient();
+  const release = useMutation({
+    mutationFn: () => apiSend(`/contracts/${contract.id}/cycles/${cycle}/release`, 'POST', {}),
+    onSuccess: () => {
+      toast.success(`Horas de ${formatCompetence(cycle)} liberadas.`);
+      void qc.invalidateQueries({ queryKey: ['contracts', contract.residentId] });
+      void qc.invalidateQueries({ queryKey: ['contract', contract.id] });
+    },
+    onError: (err) => toast.error(err instanceof ApiBodyError ? err.message : 'Não foi possível liberar as horas.'),
+  });
+  return (
+    <Button size="sm" className="mt-2" loading={release.isPending} onClick={() => release.mutate()}>
+      Liberar horas
+    </Button>
+  );
+}
+
+function CycleLine({ b, label, action }: { b: CycleBalance; label: string; action?: ReactNode }) {
   const total = Math.max(b.grantedMinutes + b.adjustedMinutes, b.usedMinutes + b.reservedMinutes, 1);
   const pct = (m: number) => `${Math.max(0, Math.min(100, (m / total) * 100))}%`;
   return (
@@ -55,10 +78,11 @@ function CycleLine({ b, label }: { b: CycleBalance; label: string }) {
         <div className="room-soft h-full" style={{ width: pct(b.reservedMinutes) }} />
       </div>
       {b.payment?.status === 'pending' && b.grantedMinutes === 0 ? (
-        <p className="mt-1 text-xs font-medium text-warning dark:text-warning">Horas liberadas quando a mensalidade (vence {brDayMonth(b.payment.dueOn)}) for marcada como paga.</p>
+        <p className="mt-1 text-xs font-medium text-warning dark:text-warning">Sem horas até a mensalidade (vence {brDayMonth(b.payment.dueOn)}) ser marcada como paga{action ? ' — ou libere agora' : ''}.</p>
       ) : b.payment?.status === 'none' && b.grantedMinutes === 0 ? (
-        <p className="mt-1 text-xs text-muted-foreground">Sem mensalidade neste ciclo: sem horas (começam no próximo ciclo pago).</p>
+        <p className="mt-1 text-xs font-medium text-warning dark:text-warning">Sem horas: o contrato foi criado depois do vencimento deste mês, então ele não foi cobrado{action ? ' — libere as horas se o residente já pode usar a sala' : ''}.</p>
       ) : null}
+      {action}
       <p className="tabular mt-1 text-xs text-muted-foreground">
         {formatHours(b.grantedMinutes)} do ciclo{b.adjustedMinutes ? ` ${b.adjustedMinutes > 0 ? '+' : ''}${formatHours(b.adjustedMinutes)} ajuste` : ''} · {formatHours(b.usedMinutes)} usadas · {formatHours(b.reservedMinutes)} reservadas · renova {brDayMonth(b.renewsOn)}
       </p>
@@ -294,7 +318,7 @@ function AdjustDialog({ contract, onClose }: { contract: ResidentContract; onClo
 }
 
 function ledgerLabel(e: LedgerEntry, checkIn: boolean) {
-  if (e.kind === 'monthly') return 'Horas do ciclo';
+  if (e.kind === 'monthly') return `Horas do ciclo${e.note ? ` — ${e.note.toLowerCase()}` : ''}`;
   if (e.kind === 'adjustment') return `Ajuste${e.note ? ` — ${e.note}` : ''}`;
   // Sem check-in, a reserva é debitada no horário: só "agendada" ou "realizada".
   if (!checkIn) return e.attendance === 'checked_in' || e.attendance === 'no_show' ? 'Reserva · realizada' : 'Reserva';
@@ -429,8 +453,16 @@ export function ResidentContracts({ residentId, admin, tz }: { residentId: strin
                 </div>
                 {c.status === 'active' && c.balance ? (
                   <div className="mt-4 flex flex-col gap-3">
-                    <CycleLine b={c.balance.current} label={`Ciclo de ${formatCompetence(c.balance.current.cycle)}`} />
-                    {c.balance.next ? <CycleLine b={c.balance.next} label={`${formatCompetence(c.balance.next.cycle)} (agenda aberta)`} /> : null}
+                    {[c.balance.current, c.balance.next].map((b, i) =>
+                      b ? (
+                        <CycleLine
+                          key={b.cycle}
+                          b={b}
+                          label={i === 0 ? `Ciclo de ${formatCompetence(b.cycle)}` : `${formatCompetence(b.cycle)} (agenda aberta)`}
+                          action={admin && needsRelease(b) && c.balance?.open.some((o) => o.key === b.cycle) ? <ReleaseButton contract={c} cycle={b.cycle} /> : undefined}
+                        />
+                      ) : null,
+                    )}
                   </div>
                 ) : null}
                 <div className="mt-4 flex flex-wrap gap-2">

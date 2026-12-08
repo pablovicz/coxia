@@ -108,6 +108,13 @@ describe('contrato', () => {
     // Sem mensalidade em novembro, não há saldo em novembro: as horas começam no ciclo pago.
     expect((await contracts.balance(orgId, late.id, NOW)).cycles[0]).toMatchObject({ cycle: '2026-11', availableMinutes: 0, payment: { status: 'none' } });
 
+    // "Liberar horas": a equipe libera o mês sem cobrança com um clique; não dá para liberar duas vezes.
+    await contracts.releaseHours(orgId, late.id, '2026-11', staff, NOW);
+    expect((await contracts.balance(orgId, late.id, NOW)).cycles[0]).toMatchObject({ cycle: '2026-11', grantedMinutes: 600, availableMinutes: 600 });
+    await expectDomainError(contracts.releaseHours(orgId, late.id, '2026-11', staff, NOW), 'conflict');
+    // Só ciclos abertos: um mês passado não é liberado.
+    await expectDomainError(contracts.releaseHours(orgId, late.id, '2026-09', staff, NOW), 'validation');
+
     // Mensalidade retroativa gerada antes desta regra: o job cancela (as recebidas ficariam).
     const old = await db.income.create({
       data: { organizationId: orgId, source: 'room_rental', description: 'Mensalidade Estúdio', amountCents: 60000, expectedOn: new Date('2026-11-05T00:00:00Z'), contractId: late.id, competence: '2026-11' },
@@ -126,6 +133,16 @@ describe('contrato', () => {
     expect(grants.map((g) => g.cycle)).toEqual(['2026-11']);
     expect(await db.income.count({ where: { contractId } })).toBe(2);
     expect((await contracts.balance(orgId, contractId, at('2026-11-25T09:00'))).cycles[1]).toMatchObject({ cycle: '2026-12', availableMinutes: 0, payment: { status: 'pending' } });
+  });
+
+  it('liberar as horas de um mês ainda não pago não duplica quando ele é pago', async () => {
+    const solo = (await residents.create(orgId, { name: 'Solo Teste', phone: `1197${suffix}9`, email: 'solo@teste.art' }, staff)).id;
+    const c = await contracts.create(orgId, solo, { spaceId: otherSpaceId, monthlyMinutes: 300, monthlyAmountCents: 50000, cycleDay: 1, bookingOpensDay: 25, startsOn: '2026-11-01' }, staff, at('2026-11-01T09:00'));
+    await contracts.releaseHours(orgId, c.id, '2026-11', staff, NOW);
+    const nov = await db.income.findFirstOrThrow({ where: { contractId: c.id, competence: '2026-11' } });
+    await incomes_.receive(orgId, nov.id, {}, staff, NOW);
+    expect((await db.hourGrant.findMany({ where: { contractId: c.id } })).map((g) => [g.cycle, g.minutes])).toEqual([['2026-11', 300]]);
+    await contracts.end(orgId, c.id, null, staff, NOW);
   });
 
   it('mudança de horas vale a partir do próximo ciclo; o atual fica', async () => {
