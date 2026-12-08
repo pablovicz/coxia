@@ -322,3 +322,24 @@ describe('encerramento', () => {
     await expectDomainError(residentBookings.book(orgId, lumeId, { contractId, startAt: at('2026-11-28T17:00'), endAt: at('2026-11-28T18:00') }, lume, NOW), 'validation', 'cycle_closed');
   });
 });
+
+describe('remover', () => {
+  it('contrato cadastrado por engano sai com ajustes e mensalidades não pagas; com pagamento ou reserva, não', async () => {
+    await expectDomainError(contracts.remove(orgId, contractId, staff), 'validation', 'contract_has_payments');
+
+    const remoId = (await residents.create(orgId, { name: 'Remo', phone: `1197${suffix}8`, email: 'remo@teste.art' }, staff)).id;
+    const c = await contracts.create(orgId, remoId, { spaceId: otherSpaceId, monthlyMinutes: 600, monthlyAmountCents: 40000, cycleDay: 1, bookingOpensDay: 25, startsOn: '2026-11-01' }, staff, at('2026-11-01T09:00'));
+    await contracts.adjust(orgId, c.id, { minutes: 60, note: 'Teste' }, staff, NOW);
+    const incomeIds = (await db.income.findMany({ where: { contractId: c.id }, select: { id: true } })).map((i) => i.id);
+    expect(incomeIds.length).toBeGreaterThan(0);
+    await contracts.remove(orgId, c.id, staff);
+    expect(await db.residentContract.count({ where: { id: c.id } })).toBe(0);
+    expect(await db.income.count({ where: { id: { in: incomeIds } } })).toBe(0);
+    expect(await db.hourGrant.count({ where: { contractId: c.id } })).toBe(0);
+
+    // Com reserva ativa: cancelar as reservas ou encerrar.
+    const d = await contracts.create(orgId, remoId, { spaceId: otherSpaceId, monthlyMinutes: 600, cycleDay: 1, bookingOpensDay: 25, startsOn: '2026-11-01' }, staff, NOW);
+    await residentBookings.book(orgId, remoId, { contractId: d.id, startAt: at('2026-11-30T20:00'), endAt: at('2026-11-30T21:00') }, { channel: 'resident', residentAccountId: 'acc-remo' }, NOW);
+    await expectDomainError(contracts.remove(orgId, d.id, staff), 'validation', 'contract_has_bookings');
+  });
+});

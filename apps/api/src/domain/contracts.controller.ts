@@ -82,6 +82,15 @@ export class ContractsController {
     return this.contracts.adjust(user.organizationId, id, body, webActor(user));
   }
 
+  /** Remove um contrato cadastrado por engano (sem mensalidade paga nem reservas). */
+  @Roles('owner', 'admin')
+  @Delete('contracts/:id')
+  @HttpCode(204)
+  async remove(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    const { storageKeys } = await this.contracts.remove(user.organizationId, id, webActor(user));
+    await Promise.all(storageKeys.map((k) => this.storage.delete(k).catch(() => undefined)));
+  }
+
   /** Libera as horas do ciclo sem esperar a mensalidade (mês sem cobrança ou ainda não pago). */
   @Roles('owner', 'admin')
   @Post('contracts/:id/cycles/:cycle/release')

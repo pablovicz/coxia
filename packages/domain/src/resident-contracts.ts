@@ -240,6 +240,30 @@ export class ResidentContractService {
     return updated;
   }
 
+  /**
+   * Remove um contrato cadastrado por engano. Só sem uso: com mensalidade paga ou reserva ativa,
+   * o caminho é encerrar (o histórico fica). Leva junto os ajustes e as mensalidades não pagas;
+   * devolve as chaves de arquivo (contrato e comprovantes) para a api apagar do storage.
+   */
+  async remove(organizationId: string, id: string, actor: Actor) {
+    const contract = await this.get(organizationId, id);
+    const [paid, bookings] = await Promise.all([
+      this.db.income.count({ where: { contractId: id, status: 'received' } }),
+      this.db.bookingOccurrence.count({ where: { booking: { contractId: id }, status: { not: 'cancelled' } } }),
+    ]);
+    if (paid) throw new DomainError('validation', 'Este contrato tem mensalidade paga: use Encerrar para manter o histórico', { code: 'contract_has_payments' });
+    if (bookings) throw new DomainError('validation', 'Este contrato tem reservas: cancele-as ou use Encerrar', { code: 'contract_has_bookings' });
+    const incomes = await this.db.income.findMany({ where: { contractId: id }, select: { id: true, proofKey: true } });
+    await this.db.$transaction(async (tx) => {
+      if (incomes.length) await tx.income.deleteMany({ where: { id: { in: incomes.map((i) => i.id) } } });
+      await tx.residentContract.delete({ where: { id } });
+      await audit(tx, organizationId, actor, 'contract.delete', 'resident_contract', id, { before: { ...contract, removedIncomes: incomes.length } });
+    });
+    this.changed(contract);
+    if (incomes.length) emit(this.events, { organizationId, type: 'income.changed', contractId: id, residentId: contract.residentId });
+    return { storageKeys: [contract.contractKey, ...incomes.map((i) => i.proofKey)].filter((k): k is string => !!k) };
+  }
+
   /** Ajuste do saldo pela equipe (+/−), no ciclo atual ou no próximo já aberto. */
   async adjust(organizationId: string, id: string, input: { minutes: number; note: string; cycle?: string | null }, actor: Actor, now = new Date()) {
     const org = await getOrganization(this.db, organizationId);
