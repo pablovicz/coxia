@@ -979,8 +979,6 @@ export interface CycleBalance {
   reservedMinutes: number;
   usedMinutes: number;
   availableMinutes: number;
-  /** Mensalidade do ciclo: o saldo só é liberado depois de paga (contratos com mensalidade). */
-  payment?: { status: 'not_required' | 'none' } | { status: 'paid' | 'pending'; incomeId: string; dueOn: string; amountCents: number };
 }
 
 export interface OpenCycle {
@@ -997,9 +995,7 @@ export interface ResidentContract {
   spaceId: string;
   monthlyMinutes: number;
   monthlyAmountCents: number | null;
-  paymentDueDay: number | null;
   cycleDay: number;
-  bookingOpensDay: number;
   startsOn: string;
   endsOn: string | null;
   status: 'active' | 'ended';
@@ -1007,7 +1003,7 @@ export interface ResidentContract {
   contractFileName: string | null;
   contractUploadedAt: string | null;
   space: { id: string; name: string; color: string; icon: string; slug: string };
-  balance?: { current: CycleBalance; next: CycleBalance | null; open: OpenCycle[] };
+  balance?: { current: CycleBalance; open: OpenCycle[] };
 }
 
 export interface LedgerEntry {

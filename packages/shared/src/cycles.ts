@@ -1,14 +1,12 @@
 import { addDays, dueDateForCompetence, type IsoDate } from './time';
 
 /**
- * Ciclos mensais de um contrato de horas de residente.
+ * Meses de um contrato de horas de residente (internamente, "ciclos").
  *
- * - O ciclo "YYYY-MM" começa no `cycleDay` daquele mês (29–31 caem no último dia em meses curtos)
- *   e termina na véspera do início do ciclo seguinte.
- * - As horas não acumulam: o saldo de cada ciclo vale só dentro dele.
- * - Dia de virada (`bookingOpensDay`): a partir dele o residente já reserva o ciclo seguinte.
- *   A abertura do ciclo C é a última data com esse dia que não passa do início de C
- *   (ex.: ciclo no dia 1º e virada no dia 25 → o ciclo de dezembro abre em 25/11).
+ * - O contrato tem um dia de pagamento (`cycleDay`): nele entram as horas do mês. O mês "YYYY-MM"
+ *   começa nesse dia (29–31 caem no último dia em meses curtos) e termina na véspera do seguinte.
+ * - As horas não acumulam: o que sobra expira quando entram as do mês seguinte.
+ * - O residente reserva só dentro do mês atual; o seguinte abre no dia em que as horas dele entram.
  */
 
 export interface ContractCycle {
@@ -63,20 +61,8 @@ export function cycleForDate(date: IsoDate, cycleDay: number): ContractCycle {
   return date >= cycleStartsOn(key, cycleDay) ? cycleBounds(key, cycleDay) : cycleBounds(shiftCycleKey(key, -1), cycleDay);
 }
 
-/** Dia em que a agenda do ciclo abre para reservas (dia de virada). */
-export function cycleBookingOpensOn(key: string, cycleDay: number, bookingOpensDay: number): IsoDate {
-  assertDay(bookingOpensDay, 'dia de virada');
-  const start = cycleStartsOn(key, cycleDay);
-  const { year, month } = parseKey(key);
-  const sameMonth = dueDateForCompetence(year, month, bookingOpensDay);
-  if (sameMonth <= start) return sameMonth;
-  const prev = parseKey(shiftCycleKey(key, -1));
-  return dueDateForCompetence(prev.year, prev.month, bookingOpensDay);
-}
-
 export interface CycleContractTerms {
   cycleDay: number;
-  bookingOpensDay: number;
   startsOn: IsoDate;
   endsOn: IsoDate | null;
 }
@@ -89,23 +75,15 @@ export interface OpenCycle extends ContractCycle {
 }
 
 /**
- * Ciclos em que o residente pode reservar hoje: o atual e, depois do dia de virada, o seguinte —
- * sempre dentro da vigência do contrato. Um contrato que ainda não começou abre o seu primeiro
- * ciclo no dia de virada dele.
+ * Mês em que o residente pode reservar hoje: o atual, recortado à vigência do contrato e a partir de
+ * hoje. Lista vazia se o contrato ainda não começou ou já terminou.
  */
 export function openCycles(terms: CycleContractTerms, today: IsoDate): OpenCycle[] {
-  const current = cycleForDate(today, terms.cycleDay);
-  const next = cycleBounds(shiftCycleKey(current.key, 1), terms.cycleDay);
-  const candidates = [current];
-  if (today >= cycleBookingOpensOn(next.key, terms.cycleDay, terms.bookingOpensDay)) candidates.push(next);
-  const out: OpenCycle[] = [];
-  for (const c of candidates) {
-    const from = c.startsOn > terms.startsOn ? c.startsOn : terms.startsOn;
-    const until = terms.endsOn && terms.endsOn < c.endsOn ? terms.endsOn : c.endsOn;
-    if (from > until) continue;
-    out.push({ ...c, bookableFrom: from > today ? from : today, bookableUntil: until });
-  }
-  return out.filter((c) => c.bookableFrom <= c.bookableUntil);
+  const c = cycleForDate(today, terms.cycleDay);
+  const from = [c.startsOn, terms.startsOn, today].reduce((a, b) => (a > b ? a : b));
+  const until = terms.endsOn && terms.endsOn < c.endsOn ? terms.endsOn : c.endsOn;
+  if (terms.startsOn > today || from > until) return [];
+  return [{ ...c, bookableFrom: from, bookableUntil: until }];
 }
 
 /** Ciclos que cruzam a vigência do contrato entre duas datas (inclusive). */

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FilePlus2, FileText, Plus } from 'lucide-react';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { toast } from 'sonner';
 import { EmptyState } from '@coxia/ui/components/empty-state';
 import { Badge } from '@coxia/ui/components/ui/badge';
@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@coxi
 import { Dialog } from '@coxia/ui/components/ui/dialog';
 import { Field, Select } from '@coxia/ui/components/ui/field';
 import { Input, Skeleton, Textarea } from '@coxia/ui/components/ui/input';
-import { centsToInput, formatBRL, formatCompetence, local, parseBRL, todayIn } from '@coxia/ui/lib/format';
+import { centsToInput, formatBRL, local, parseBRL, todayIn } from '@coxia/ui/lib/format';
 import { RoomIcon, roomStyle } from '@coxia/ui/lib/rooms';
 import {
   ApiBodyError,
@@ -41,35 +41,7 @@ export function parseHours(raw: string): number | null {
   return minutes;
 }
 
-/** Mês com mensalidade ainda sem horas (sem cobrança ou não pago): a equipe pode liberar com um clique. */
-function needsRelease(b: CycleBalance) {
-  return b.grantedMinutes === 0 && (b.payment?.status === 'none' || b.payment?.status === 'pending');
-}
-
-/** Contrato que termina até a data (encerrado hoje, por exemplo): não faz sentido liberar horas. */
-function endingBy(c: ResidentContract, today: string) {
-  return !!c.endsOn && c.endsOn.slice(0, 10) <= today;
-}
-
-function ReleaseButton({ contract, cycle }: { contract: ResidentContract; cycle: string }) {
-  const qc = useQueryClient();
-  const release = useMutation({
-    mutationFn: () => apiSend(`/contracts/${contract.id}/cycles/${cycle}/release`, 'POST', {}),
-    onSuccess: () => {
-      toast.success(`Horas de ${formatCompetence(cycle)} liberadas.`);
-      void qc.invalidateQueries({ queryKey: ['contracts', contract.residentId] });
-      void qc.invalidateQueries({ queryKey: ['contract', contract.id] });
-    },
-    onError: (err) => toast.error(err instanceof ApiBodyError ? err.message : 'Não foi possível liberar as horas.'),
-  });
-  return (
-    <Button size="sm" className="mt-2" loading={release.isPending} onClick={() => release.mutate()}>
-      Liberar horas
-    </Button>
-  );
-}
-
-function CycleLine({ b, label, action }: { b: CycleBalance; label: string; action?: ReactNode }) {
+function CycleLine({ b, label }: { b: CycleBalance; label: string }) {
   const total = Math.max(b.grantedMinutes + b.adjustedMinutes, b.usedMinutes + b.reservedMinutes, 1);
   const pct = (m: number) => `${Math.max(0, Math.min(100, (m / total) * 100))}%`;
   return (
@@ -82,14 +54,8 @@ function CycleLine({ b, label, action }: { b: CycleBalance; label: string; actio
         <div className="room-fill h-full" style={{ width: pct(b.usedMinutes) }} />
         <div className="room-soft h-full" style={{ width: pct(b.reservedMinutes) }} />
       </div>
-      {b.payment?.status === 'pending' && b.grantedMinutes === 0 ? (
-        <p className="mt-1 text-xs font-medium text-warning dark:text-warning">Sem horas até a mensalidade (vence {brDayMonth(b.payment.dueOn)}) ser marcada como paga{action ? ' — ou libere agora' : ''}.</p>
-      ) : b.payment?.status === 'none' && b.grantedMinutes === 0 ? (
-        <p className="mt-1 text-xs font-medium text-warning dark:text-warning">Sem horas: o contrato foi criado depois do vencimento deste mês, então ele não foi cobrado{action ? ' — libere as horas se o residente já pode usar a sala' : ''}.</p>
-      ) : null}
-      {action}
       <p className="tabular mt-1 text-xs text-muted-foreground">
-        {formatHours(b.grantedMinutes)} do ciclo{b.adjustedMinutes ? ` ${b.adjustedMinutes > 0 ? '+' : ''}${formatHours(b.adjustedMinutes)} ajuste` : ''} · {formatHours(b.usedMinutes)} usadas · {formatHours(b.reservedMinutes)} reservadas · renova {brDayMonth(b.renewsOn)}
+        {formatHours(b.grantedMinutes)} do mês{b.adjustedMinutes ? ` ${b.adjustedMinutes > 0 ? '+' : ''}${formatHours(b.adjustedMinutes)} ajuste` : ''} · {formatHours(b.usedMinutes)} usadas · {formatHours(b.reservedMinutes)} reservadas · novas horas em {brDayMonth(b.renewsOn)}
       </p>
     </div>
   );
@@ -101,9 +67,7 @@ export function ContractForm({ residentId, contract, onClose }: { residentId: st
   const [spaceId, setSpaceId] = useState(contract?.spaceId ?? '');
   const [hours, setHours] = useState(contract ? formatHours(contract.monthlyMinutes).replace('h', ':').replace(/:$/, '') : '');
   const [amount, setAmount] = useState(contract?.monthlyAmountCents ? centsToInput(contract.monthlyAmountCents) : '');
-  const [dueDay, setDueDay] = useState(contract?.paymentDueDay ? String(contract.paymentDueDay) : '');
   const [cycleDay, setCycleDay] = useState(String(contract?.cycleDay ?? 1));
-  const [opensDay, setOpensDay] = useState(String(contract?.bookingOpensDay ?? 25));
   const [startsOn, setStartsOn] = useState(contract?.startsOn.slice(0, 10) ?? todayIn('America/Sao_Paulo'));
   const [endsOn, setEndsOn] = useState(contract?.endsOn?.slice(0, 10) ?? '');
   const [notes, setNotes] = useState(contract?.notes ?? '');
@@ -122,9 +86,7 @@ export function ContractForm({ residentId, contract, onClose }: { residentId: st
         spaceId,
         monthlyMinutes: minutes,
         monthlyAmountCents: cents,
-        paymentDueDay: dueDay ? Number(dueDay) : null,
         cycleDay: Number(cycleDay),
-        bookingOpensDay: Number(opensDay),
         startsOn,
         endsOn: endsOn || null,
         notes: notes.trim() || null,
@@ -134,7 +96,7 @@ export function ContractForm({ residentId, contract, onClose }: { residentId: st
       return saved;
     },
     onSuccess: () => {
-      toast.success(contract ? 'Contrato atualizado. As mudanças valem a partir do próximo ciclo.' : 'Contrato criado.');
+      toast.success(contract ? 'Contrato atualizado. As mudanças valem a partir do próximo mês.' : 'Contrato criado.');
       void qc.invalidateQueries({ queryKey: ['contracts', residentId] });
       void qc.invalidateQueries({ queryKey: ['resident', residentId] });
       onClose();
@@ -155,7 +117,9 @@ export function ContractForm({ residentId, contract, onClose }: { residentId: st
       onOpenChange={(v) => !v && onClose()}
       size="wide"
       title={contract ? 'Editar contrato' : 'Novo contrato de horas'}
-      description={contract ? 'Mudanças de horas e mensalidade valem a partir do próximo ciclo.' : 'Horas por ciclo numa sala. As horas não acumulam de um ciclo para o outro.'}
+      description={
+        contract ? 'Mudanças de horas e mensalidade valem a partir do próximo mês.' : 'Horas por mês numa sala. No dia de pagamento entram as horas do mês; as que sobram não passam para o mês seguinte.'
+      }
       footer={
         <div className="flex w-full justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
@@ -186,32 +150,9 @@ export function ContractForm({ residentId, contract, onClose }: { residentId: st
         <Field label="Mensalidade (R$)" hint="Gera a entrada prevista de cada mês no Financeiro">
           {(id, d) => <Input id={id} value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="900,00" aria-describedby={d} />}
         </Field>
-        <Field label="Renova o saldo todo dia" hint="Início de cada ciclo (29–31 caem no último dia em meses curtos)">
+        <Field label="Dia de pagamento" hint="Nesse dia entram as horas do mês e vence a mensalidade (29–31 caem no último dia em meses curtos)">
           {(id, d) => (
             <Select id={id} value={cycleDay} onChange={(e) => setCycleDay(e.target.value)} aria-describedby={d}>
-              {days.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-        <Field label="Agenda do próximo ciclo abre todo dia" hint="Dia de virada: a partir dele o residente já reserva o ciclo seguinte">
-          {(id, d) => (
-            <Select id={id} value={opensDay} onChange={(e) => setOpensDay(e.target.value)} aria-describedby={d}>
-              {days.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
-        <Field label="Vencimento da mensalidade (dia)">
-          {(id) => (
-            <Select id={id} value={dueDay} onChange={(e) => setDueDay(e.target.value)}>
-              <option value="">No dia da renovação</option>
               {days.map((n) => (
                 <option key={n} value={n}>
                   {n}
@@ -245,15 +186,13 @@ function AdjustDialog({ contract, onClose }: { contract: ResidentContract; onClo
   const [sign, setSign] = useState<1 | -1>(1);
   const [hours, setHours] = useState('');
   const [note, setNote] = useState('');
-  const [cycle, setCycle] = useState(contract.balance?.current.cycle ?? '');
   const [error, setError] = useState<string | null>(null);
-  const cycles = [contract.balance?.current, contract.balance?.next].filter((c): c is CycleBalance => !!c);
   const adjust = useMutation({
     mutationFn: () => {
       const minutes = parseHours(hours);
       if (!minutes) throw new Error('Horas em blocos de 30 min (ex.: 2 ou 1:30)');
       if (!note.trim()) throw new Error('Informe o motivo');
-      return apiSend(`/contracts/${contract.id}/adjustments`, 'POST', { minutes: sign * minutes, note: note.trim(), cycle });
+      return apiSend(`/contracts/${contract.id}/adjustments`, 'POST', { minutes: sign * minutes, note: note.trim() });
     },
     onSuccess: () => {
       toast.success('Saldo ajustado.');
@@ -267,8 +206,8 @@ function AdjustDialog({ contract, onClose }: { contract: ResidentContract; onClo
     <Dialog
       open
       onOpenChange={(v) => !v && onClose()}
-      title="Ajustar saldo do ciclo"
-      description={`${contract.space.name} · o ajuste vale só para o ciclo escolhido.`}
+      title="Ajustar saldo do mês"
+      description={`${contract.space.name} · o ajuste vale só para o mês atual${contract.balance ? ` (até ${brDayMonth(contract.balance.current.endsOn)})` : ''}.`}
       footer={
         <div className="flex w-full justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
@@ -295,19 +234,6 @@ function AdjustDialog({ contract, onClose }: { contract: ResidentContract; onClo
             </button>
           ))}
         </div>
-        {cycles.length > 1 ? (
-          <Field label="Ciclo">
-            {(id) => (
-              <Select id={id} value={cycle} onChange={(e) => setCycle(e.target.value)}>
-                {cycles.map((c) => (
-                  <option key={c.cycle} value={c.cycle}>
-                    {formatCompetence(c.cycle)} ({formatHours(c.availableMinutes)} disponíveis)
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-        ) : null}
         <Field label="Horas">{(id) => <Input id={id} value={hours} onChange={(e) => setHours(e.target.value)} inputMode="decimal" placeholder="2" />}</Field>
         <Field label="Motivo" hint="Aparece no extrato do residente">
           {(id, d) => <Input id={id} value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} aria-describedby={d} placeholder="Ex.: sala fechada para manutenção" />}
@@ -323,7 +249,7 @@ function AdjustDialog({ contract, onClose }: { contract: ResidentContract; onClo
 }
 
 function ledgerLabel(e: LedgerEntry, checkIn: boolean) {
-  if (e.kind === 'monthly') return `Horas do ciclo${e.note ? ` — ${e.note.toLowerCase()}` : ''}`;
+  if (e.kind === 'monthly') return 'Horas do mês';
   if (e.kind === 'adjustment') return `Ajuste${e.note ? ` — ${e.note}` : ''}`;
   // Sem check-in, a reserva é debitada no horário: só "agendada" ou "realizada".
   if (!checkIn) return e.attendance === 'checked_in' || e.attendance === 'no_show' ? 'Reserva · realizada' : 'Reserva';
@@ -341,7 +267,7 @@ function StatementDialog({ contract, tz, onClose }: { contract: ResidentContract
         <div className="flex flex-col gap-6" style={roomStyle(contract.space.color)}>
           {(q.data?.cycles ?? []).map((c) => (
             <section key={c.cycle}>
-              <CycleLine b={c} label={`Ciclo de ${formatCompetence(c.cycle)}`} />
+              <CycleLine b={c} label={`Saldo de ${brDayMonth(c.startsOn)} a ${brDayMonth(c.endsOn)}`} />
               <ul className="mt-3 divide-y text-sm">
                 {c.ledger.map((e, i) => (
                   <li key={`${e.at}-${i}`} className="flex items-center justify-between gap-3 py-2">
@@ -460,7 +386,7 @@ export function ResidentContracts({ residentId, admin, tz }: { residentId: strin
       <CardHeader className="flex flex-row items-start justify-between gap-3">
         <div>
           <CardTitle>Contratos de horas</CardTitle>
-          <CardDescription>Horas por ciclo, saldo e reservas pelo workspace do residente</CardDescription>
+          <CardDescription>Horas por mês, saldo e reservas pelo workspace do residente</CardDescription>
         </div>
         {admin ? (
           <Button size="sm" variant="outline" onClick={() => setForm({})}>
@@ -487,26 +413,15 @@ export function ResidentContracts({ residentId, admin, tz }: { residentId: strin
                     <div>
                       <p className="font-semibold">{c.space.name}</p>
                       <p className="text-sm text-muted-foreground">
-                        {formatHours(c.monthlyMinutes)}/mês{c.monthlyAmountCents ? ` · ${formatBRL(c.monthlyAmountCents)}` : ''} · renova dia {c.cycleDay} · agenda abre dia {c.bookingOpensDay}
+                        {formatHours(c.monthlyMinutes)}/mês{c.monthlyAmountCents ? ` · ${formatBRL(c.monthlyAmountCents)}` : ''} · pagamento dia {c.cycleDay}
                       </p>
                     </div>
                   </div>
                   <Badge variant={c.status === 'active' ? 'active' : 'archived'}>{c.status === 'active' ? (c.endsOn ? `Até ${brDate(c.endsOn)}` : 'Vigente') : 'Encerrado'}</Badge>
                 </div>
                 {c.status === 'active' && c.balance ? (
-                  <div className="mt-4 flex flex-col gap-3">
-                    {[c.balance.current, c.balance.next].map((b, i) =>
-                      b ? (
-                        <CycleLine
-                          key={b.cycle}
-                          b={b}
-                          label={i === 0 ? `Ciclo de ${formatCompetence(b.cycle)}` : `${formatCompetence(b.cycle)} (agenda aberta)`}
-                          action={
-                            admin && needsRelease(b) && !endingBy(c, todayIn(tz)) && c.balance?.open.some((o) => o.key === b.cycle) ? <ReleaseButton contract={c} cycle={b.cycle} /> : undefined
-                          }
-                        />
-                      ) : null,
-                    )}
+                  <div className="mt-4">
+                    <CycleLine b={c.balance.current} label={c.startsOn.slice(0, 10) > todayIn(tz) ? `Começa em ${brDate(c.startsOn)}: as horas entram nesse dia` : 'Saldo do mês'} />
                   </div>
                 ) : null}
                 <div className="mt-4 flex flex-wrap gap-2">

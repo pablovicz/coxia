@@ -76,7 +76,7 @@ export class MaintenanceService {
     @Inject(WORKER_ENV) private readonly env: WorkerEnv,
   ) {}
 
-  /** Concessão de horas do ciclo (e do próximo, na virada) e mensalidades previstas dos contratos. */
+  /** Horas do mês (no dia de pagamento) e mensalidades previstas dos contratos. */
   async runContractHours(now = new Date()) {
     const result = await this.contracts.runMaintenance(now);
     if (result.grants || result.incomes || result.ended) this.logger.log(result, 'contratos de residentes atualizados');

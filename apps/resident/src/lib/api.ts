@@ -31,8 +31,6 @@ export interface CycleBalance {
   reservedMinutes: number;
   usedMinutes: number;
   availableMinutes: number;
-  /** Mensalidade do ciclo: o saldo só é liberado depois de paga (contratos com mensalidade). */
-  payment?: { status: 'not_required' | 'none' } | { status: 'paid' | 'pending'; incomeId: string; dueOn: string; amountCents: number };
 }
 
 export interface OpenCycle {
@@ -48,15 +46,14 @@ export interface Contract {
   space: Space & { slug: string };
   monthlyMinutes: number;
   monthlyAmountCents: number | null;
-  paymentDueDay: number | null;
+  /** Dia de pagamento: nele entram as horas do mês. */
   cycleDay: number;
-  bookingOpensDay: number;
   startsOn: string;
   endsOn: string | null;
   status: 'active' | 'ended';
   hasFile: boolean;
   contractFileName: string | null;
-  balance?: { current: CycleBalance; next: CycleBalance | null; open: OpenCycle[] };
+  balance?: { current: CycleBalance; open: OpenCycle[] };
 }
 
 export interface MeResponse {

@@ -56,7 +56,7 @@ export function AgendaPage() {
 
   const setParam = (patch: Record<string, string>) => setParams((p) => ({ ...Object.fromEntries(p), ...patch }));
   const cycleOf = (date: string) => open.find((c) => c.bookableFrom <= date && date <= c.bookableUntil) ?? null;
-  const balanceOf = (key: string) => (contract?.balance?.current.cycle === key ? contract.balance.current : contract?.balance?.next?.cycle === key ? contract.balance.next : null);
+  const balanceOf = (key: string) => (contract?.balance?.current.cycle === key ? contract.balance.current : null);
 
   if (!contract) {
     return (
@@ -102,7 +102,7 @@ export function AgendaPage() {
         <div className="flex flex-wrap items-center gap-3">
           {current ? (
             <span className="rounded-full bg-secondary px-3 py-1.5 text-sm text-secondary-foreground">
-              <strong className="tabular">{hours(current.availableMinutes)}</strong> disponíveis no ciclo
+              <strong className="tabular">{hours(current.availableMinutes)}</strong> disponíveis no mês
             </span>
           ) : null}
           {contracts.length > 1 ? (

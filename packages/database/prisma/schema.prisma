@@ -1378,15 +1378,12 @@ model ResidentContract {
   organizationId      String         @map("organization_id")
   residentId          String         @map("resident_id")
   spaceId             String         @map("space_id")
-  /// Horas contratadas por ciclo, em minutos (múltiplo de 30).
+  /// Horas contratadas por mês, em minutos (múltiplo de 30).
   monthlyMinutes      Int            @map("monthly_minutes")
   /// Mensalidade do contrato; gera uma entrada prevista por competência.
   monthlyAmountCents  Int?           @map("monthly_amount_cents")
-  paymentDueDay       Int?           @map("payment_due_day")
-  /// Dia do mês em que o ciclo começa e o saldo renova (29–31 caem no último dia em meses curtos).
+  /// Dia de pagamento: nele entram as horas do mês e vence a mensalidade (29–31 caem no último dia em meses curtos).
   cycleDay            Int            @map("cycle_day")
-  /// Dia de virada: a partir dele o residente já reserva o ciclo seguinte.
-  bookingOpensDay     Int            @map("booking_opens_day")
   startsOn            DateTime       @map("starts_on") @db.Date
   endsOn              DateTime?      @map("ends_on") @db.Date
   status              ContractStatus @default(active)

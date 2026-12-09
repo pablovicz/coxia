@@ -2,7 +2,7 @@ import { EmptyState, PageHeader } from '@coxia/ui/components/empty-state';
 import { Button } from '@coxia/ui/components/ui/button';
 import { Card } from '@coxia/ui/components/ui/card';
 import { Skeleton } from '@coxia/ui/components/ui/input';
-import { formatBRL, formatCompetence } from '@coxia/ui/lib/format';
+import { formatBRL } from '@coxia/ui/lib/format';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarPlus, FileText } from 'lucide-react';
 import { Link } from 'react-router';
@@ -53,12 +53,7 @@ export function HomePage() {
           </h2>
           {contracts.map((c) =>
             c.balance ? (
-              <CycleCard key={c.id} space={c.space} b={c.balance.current} label={`${hours(c.monthlyMinutes)} por mês · ciclo de ${formatCompetence(c.balance.current.cycle)}`}>
-                {c.balance.next ? (
-                  <p className="mt-4 rounded-md bg-secondary px-3 py-2 text-sm text-secondary-foreground">
-                    A agenda de {formatCompetence(c.balance.next.cycle)} já abriu: <strong className="tabular">{hours(c.balance.next.availableMinutes)}</strong> para reservar a partir de {brDayMonth(c.balance.next.startsOn)}.
-                  </p>
-                ) : null}
+              <CycleCard key={c.id} space={c.space} b={c.balance.current} label={`${hours(c.monthlyMinutes)} por mês · até ${brDayMonth(c.balance.current.endsOn)}`}>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <Button asChild variant="outline" size="sm">
                     <Link to={`/agenda?contrato=${c.id}`}>Reservar</Link>
@@ -70,7 +65,7 @@ export function HomePage() {
               </CycleCard>
             ) : null,
           )}
-          <p className="text-xs text-muted-foreground">As horas não acumulam: o que sobrar no ciclo expira no dia da renovação.</p>
+          <p className="text-xs text-muted-foreground">As horas do mês entram no dia de pagamento; o que sobrar não passa para o mês seguinte.</p>
         </section>
       )}
 

@@ -1,21 +1,21 @@
 import { EmptyState, PageHeader } from '@coxia/ui/components/empty-state';
 import { Badge } from '@coxia/ui/components/ui/badge';
 import { Card } from '@coxia/ui/components/ui/card';
-import { formatBRL, formatCompetence } from '@coxia/ui/lib/format';
+import { formatBRL } from '@coxia/ui/lib/format';
 import { roomStyle } from '@coxia/ui/lib/rooms';
 import { ChevronRight, FileText } from 'lucide-react';
 import { Link } from 'react-router';
 import { RoomTitle } from '@/components/balance';
-import { brDate, hours } from '@/lib/api';
+import { brDate, brDayMonth, hours } from '@/lib/api';
 import { useAuth } from '@/providers/auth';
 
-/** Os contratos do residente: sala, horas, mensalidade, vigência e o saldo do ciclo. */
+/** Os contratos do residente: sala, horas, mensalidade, vigência e o saldo do mês. */
 export function ContractsPage() {
   const { me } = useAuth();
   const contracts = me?.contracts ?? [];
   return (
     <>
-      <PageHeader eyebrow="Contratos" title="Meus contratos" description="Sala, horas por ciclo, mensalidade e vigência. Toque num contrato para ver o extrato de horas." />
+      <PageHeader eyebrow="Contratos" title="Meus contratos" description="Sala, horas por mês, mensalidade e vigência. Toque num contrato para ver o extrato de horas." />
       {contracts.length === 0 ? (
         <EmptyState icon={FileText} title="Nenhum contrato">
           Quando a equipe da Casa Kaju cadastrar o seu contrato de horas, ele aparece aqui.
@@ -32,7 +32,7 @@ export function ContractsPage() {
                   </div>
                   <dl className="grid grid-cols-2 gap-3 text-sm">
                     <div>
-                      <dt className="text-xs text-muted-foreground">Horas por ciclo</dt>
+                      <dt className="text-xs text-muted-foreground">Horas por mês</dt>
                       <dd className="tabular font-medium">{hours(c.monthlyMinutes)}</dd>
                     </div>
                     <div>
@@ -40,18 +40,14 @@ export function ContractsPage() {
                       <dd className="tabular font-medium">{c.monthlyAmountCents ? formatBRL(c.monthlyAmountCents) : '—'}</dd>
                     </div>
                     <div>
-                      <dt className="text-xs text-muted-foreground">Renova o saldo</dt>
+                      <dt className="text-xs text-muted-foreground">Dia de pagamento</dt>
                       <dd className="font-medium">todo dia {c.cycleDay}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-muted-foreground">Agenda do próximo ciclo</dt>
-                      <dd className="font-medium">abre dia {c.bookingOpensDay}</dd>
                     </div>
                   </dl>
                   {c.status === 'active' && c.balance ? (
                     <p className="mt-auto flex items-center justify-between rounded-md bg-muted px-3 py-2 text-sm">
                       <span>
-                        <strong className="tabular">{hours(c.balance.current.availableMinutes)}</strong> disponíveis em {formatCompetence(c.balance.current.cycle)}
+                        <strong className="tabular">{hours(c.balance.current.availableMinutes)}</strong> disponíveis até {brDayMonth(c.balance.current.endsOn)}
                       </span>
                       <ChevronRight size={16} aria-hidden />
                     </p>

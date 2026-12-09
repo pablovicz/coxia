@@ -139,12 +139,12 @@ describe('senha da equipe', () => {
 });
 
 describe('job de contratos', () => {
-  it('concede o ciclo e publica o evento para as telas', async () => {
+  it('libera as horas do mês e publica o evento para as telas', async () => {
     const contact = await prisma.contact.create({ data: { organizationId: orgId, phone: `5541${run.replace(/\D/g, '1').slice(0, 9).padEnd(9, '3')}`, kind: 'resident' } });
     const resident = await prisma.resident.create({ data: { organizationId: orgId, contactId: contact.id, name: 'Coletivo Lume' } });
     const space = await prisma.space.create({ data: { organizationId: orgId, name: 'Sala', slug: `sala-${run}` } });
     const c = await prisma.residentContract.create({
-      data: { organizationId: orgId, residentId: resident.id, spaceId: space.id, monthlyMinutes: 600, cycleDay: 1, bookingOpensDay: 25, startsOn: new Date('2026-01-01T00:00:00Z') },
+      data: { organizationId: orgId, residentId: resident.id, spaceId: space.id, monthlyMinutes: 600, cycleDay: 1, startsOn: new Date('2026-01-01T00:00:00Z') },
     });
     events.length = 0;
     await maintenance.runContractHours(new Date('2026-11-21T13:00:00Z'));
