@@ -2,7 +2,6 @@ import type { IncomeSource, Prisma } from '@coxia/database';
 import { dueDateForCompetence, localDateOf } from '@coxia/shared';
 import { competenceOf } from './bills';
 import { type Actor, audit, type Db, DomainError, fromIsoDate, getOrganization, toIsoDate } from './common';
-import { ResidentContractService } from './resident-contracts';
 
 export interface IncomeInput {
   source: IncomeSource;
@@ -141,11 +140,6 @@ export class IncomeService {
       });
       return updated;
     });
-    // Mensalidade de contrato paga: o saldo de horas daquele ciclo é liberado na hora.
-    if (received.contractId) {
-      const contract = await this.db.residentContract.findUnique({ where: { id: received.contractId } });
-      if (contract) await new ResidentContractService(this.db).ensureGrants(contract, org.timezone, now);
-    }
     return received;
   }
 

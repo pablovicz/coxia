@@ -27,22 +27,15 @@ import { enqueueBookingEmails } from './resident-emails';
 
 export interface ContractInput {
   spaceId: string;
-  /** Horas por ciclo, em minutos (múltiplo de 30). */
+  /** Horas por mês, em minutos (múltiplo de 30). */
   monthlyMinutes: number;
   monthlyAmountCents?: number | null;
-  paymentDueDay?: number | null;
+  /** Dia de pagamento: nele entram as horas do mês e vence a mensalidade. */
   cycleDay: number;
-  bookingOpensDay: number;
   startsOn: IsoDate;
   endsOn?: IsoDate | null;
   notes?: string | null;
 }
-
-/** Mensalidade do ciclo: o saldo só é liberado com ela paga (contratos com mensalidade). */
-export type CyclePayment =
-  | { status: 'not_required' }
-  | { status: 'none' }
-  | { status: 'paid' | 'pending'; incomeId: string; dueOn: string; amountCents: number };
 
 export const contractInclude = {
   space: { select: { id: true, name: true, color: true, icon: true, slug: true } },
@@ -61,8 +54,8 @@ function day(value: number | null | undefined, label: string, required = true) {
   if (!Number.isInteger(value) || value < 1 || value > 31) throw new DomainError('validation', `${label[0]!.toUpperCase()}${label.slice(1)} entre 1 e 31`);
 }
 
-export function contractTerms(c: Pick<ResidentContract, 'cycleDay' | 'bookingOpensDay' | 'startsOn' | 'endsOn'>) {
-  return { cycleDay: c.cycleDay, bookingOpensDay: c.bookingOpensDay, startsOn: toIsoDate(c.startsOn), endsOn: c.endsOn ? toIsoDate(c.endsOn) : null };
+export function contractTerms(c: Pick<ResidentContract, 'cycleDay' | 'startsOn' | 'endsOn'>) {
+  return { cycleDay: c.cycleDay, startsOn: toIsoDate(c.startsOn), endsOn: c.endsOn ? toIsoDate(c.endsOn) : null };
 }
 
 /** Contrato vigente (ativo e não terminado) na data. */
@@ -94,7 +87,7 @@ export class ResidentContractService {
     return c;
   }
 
-  /** Saldo do ciclo atual e, se a agenda já abriu, do próximo; com o extrato de cada um. */
+  /** Saldo do mês atual, com o extrato. */
   async balance(organizationId: string, id: string, now = new Date()) {
     const org = await getOrganization(this.db, organizationId);
     const contract = await this.get(organizationId, id);
@@ -103,35 +96,21 @@ export class ResidentContractService {
     const terms = { cycleDay: contract.cycleDay, timezone: org.timezone };
     const today = localDateOf(now, org.timezone);
     const current = cycleForDate(today, contract.cycleDay).key;
-    const open = openCycles(contractTerms(contract), today);
-    const keys = [...new Set([current, ...open.map((c) => c.key)])].sort();
-    const payment = await this.paymentsOf(contract, keys);
     return {
       contract,
-      open,
-      cycles: keys.map((key) => ({
-        ...cycleBalance(key, grants, occurrences, terms, now),
-        payment: payment(key),
-        ledger: cycleLedger(key, grants, occurrences, terms, now),
-      })),
+      open: openCycles(contractTerms(contract), today),
+      cycles: [{ ...cycleBalance(current, grants, occurrences, terms, now), ledger: cycleLedger(current, grants, occurrences, terms, now) }],
     };
   }
 
-  /** Resumo para listas: ciclo atual e o próximo (se aberto). */
+  /** Resumo para listas: saldo do mês atual. */
   async summary(contract: ResidentContract, timezone: string, now = new Date()) {
     await this.ensureGrants(contract, timezone, now);
     const { grants, occurrences } = await this.ledgerData(this.db, contract.id);
     const terms = { cycleDay: contract.cycleDay, timezone };
     const today = localDateOf(now, timezone);
     const current = cycleForDate(today, contract.cycleDay).key;
-    const open = openCycles(contractTerms(contract), today);
-    const next = open.find((c) => c.key > current);
-    const payment = await this.paymentsOf(contract, [current, ...(next ? [next.key] : [])]);
-    return {
-      current: { ...cycleBalance(current, grants, occurrences, terms, now), payment: payment(current) },
-      next: next ? { ...cycleBalance(next.key, grants, occurrences, terms, now), payment: payment(next.key) } : null,
-      open,
-    };
+    return { current: cycleBalance(current, grants, occurrences, terms, now), open: openCycles(contractTerms(contract), today) };
   }
 
   /** Concessões e reservas do contrato (base do saldo). */
@@ -167,8 +146,7 @@ export class ResidentContractService {
   }
 
   /**
-   * Altera os termos. Mudanças valem a partir do próximo ciclo: horas e mensalidade dos ciclos
-   * que ainda não começaram seguem os termos novos; o ciclo em andamento só muda por ajuste.
+   * Altera os termos. Mudanças valem a partir do próximo mês: o mês em andamento só muda por ajuste.
    */
   async update(organizationId: string, id: string, patch: Partial<ContractInput>, actor: Actor, now = new Date()) {
     const org = await getOrganization(this.db, organizationId);
@@ -177,9 +155,7 @@ export class ResidentContractService {
       spaceId: before.spaceId,
       monthlyMinutes: before.monthlyMinutes,
       monthlyAmountCents: before.monthlyAmountCents,
-      paymentDueDay: before.paymentDueDay,
       cycleDay: before.cycleDay,
-      bookingOpensDay: before.bookingOpensDay,
       startsOn: toIsoDate(before.startsOn),
       endsOn: before.endsOn ? toIsoDate(before.endsOn) : null,
       notes: before.notes,
@@ -192,7 +168,9 @@ export class ResidentContractService {
       if (future) throw new DomainError('validation', 'Cancele as reservas futuras antes de trocar a sala do contrato', { code: 'contract_has_bookings' });
     }
     if (data.cycleDay !== before.cycleDay && (await this.db.hourGrant.count({ where: { contractId: id } }))) {
-      throw new DomainError('validation', 'O dia de renovação não muda depois que o contrato já tem saldo: encerre e crie outro contrato', { code: 'cycle_day_locked' });
+      throw new DomainError('validation', 'O dia de pagamento não muda depois que o contrato já recebeu horas: encerre e crie outro (ou remova, se foi cadastrado por engano)', {
+        code: 'cycle_day_locked',
+      });
     }
     const today = localDateOf(now, org.timezone);
     const updated = await this.db.$transaction(async (tx) => {
@@ -264,8 +242,8 @@ export class ResidentContractService {
     return { storageKeys: [contract.contractKey, ...incomes.map((i) => i.proofKey)].filter((k): k is string => !!k) };
   }
 
-  /** Ajuste do saldo pela equipe (+/−), no ciclo atual ou no próximo já aberto. */
-  async adjust(organizationId: string, id: string, input: { minutes: number; note: string; cycle?: string | null }, actor: Actor, now = new Date()) {
+  /** Ajuste do saldo do mês atual pela equipe (+/−). */
+  async adjust(organizationId: string, id: string, input: { minutes: number; note: string }, actor: Actor, now = new Date()) {
     const org = await getOrganization(this.db, organizationId);
     const contract = await this.get(organizationId, id);
     if (!Number.isInteger(input.minutes) || input.minutes === 0 || input.minutes % 30 !== 0) {
@@ -274,10 +252,7 @@ export class ResidentContractService {
     const note = input.note?.trim();
     if (!note) throw new DomainError('validation', 'Informe o motivo do ajuste');
     const today = localDateOf(now, org.timezone);
-    const current = cycleForDate(today, contract.cycleDay).key;
-    const allowed = new Set([current, ...openCycles(contractTerms(contract), today).map((c) => c.key)]);
-    const cycle = input.cycle ?? current;
-    if (!allowed.has(cycle)) throw new DomainError('validation', 'Só dá para ajustar o ciclo atual ou o próximo já aberto');
+    const cycle = cycleForDate(today, contract.cycleDay).key;
     const grant = await this.db.$transaction(async (tx) => {
       const g = await tx.hourGrant.create({ data: { contractId: id, cycle, kind: 'adjustment', minutes: input.minutes, note, actorUserId: actor.userId ?? null } });
       await audit(tx, organizationId, actor, 'contract.adjust_hours', 'resident_contract', id, { after: { cycle, minutes: input.minutes, note } });
@@ -285,32 +260,6 @@ export class ResidentContractService {
     });
     emit(this.events, { organizationId, type: 'hours.changed', contractId: id, residentId: contract.residentId });
     return grant;
-  }
-
-  /**
-   * "Liberar horas": a equipe libera as horas do ciclo sem esperar a mensalidade (mês sem cobrança
-   * porque o contrato foi criado depois do vencimento, ou cobrança ainda não paga). Usa a mesma
-   * chave da concessão mensal: marcar a mensalidade como paga depois não duplica as horas.
-   */
-  async releaseHours(organizationId: string, id: string, cycle: string, actor: Actor, now = new Date()) {
-    const org = await getOrganization(this.db, organizationId);
-    const contract = await this.get(organizationId, id);
-    const today = localDateOf(now, org.timezone);
-    if (contract.status !== 'active' || (contract.endsOn && toIsoDate(contract.endsOn) <= today)) {
-      throw new DomainError('validation', 'Contrato encerrado ou terminando hoje: não há horas a liberar', { code: 'contract_ending' });
-    }
-    if (!openCycles(contractTerms(contract), today).some((c) => c.key === cycle)) {
-      throw new DomainError('validation', 'Só dá para liberar as horas do ciclo atual ou do próximo já aberto');
-    }
-    await this.db.$transaction(async (tx) => {
-      const { count } = await tx.hourGrant.createMany({
-        data: [{ contractId: id, cycle, kind: 'monthly', minutes: contract.monthlyMinutes, note: 'Liberadas pela equipe', monthlyKey: `${id}:${cycle}`, actorUserId: actor.userId ?? null }],
-        skipDuplicates: true,
-      });
-      if (!count) throw new DomainError('conflict', 'As horas deste ciclo já foram liberadas', { code: 'hours_already_released' });
-      await audit(tx, organizationId, actor, 'contract.release_hours', 'resident_contract', id, { after: { cycle, minutes: contract.monthlyMinutes } });
-    });
-    emit(this.events, { organizationId, type: 'hours.changed', contractId: id, residentId: contract.residentId });
   }
 
   async setFile(organizationId: string, id: string, file: { key: string; contentType: string; fileName?: string | null } | null, actor: Actor) {
@@ -329,19 +278,12 @@ export class ResidentContractService {
   // ───────────── concessões e mensalidades (job) ─────────────
 
   /**
-   * Concessão mensal dos ciclos abertos (o atual e o próximo depois da virada). Idempotente
-   * pelo monthly_key: o job pode rodar quantas vezes for.
+   * Horas do mês: entram no dia de pagamento (ou no início do contrato, no primeiro mês), pagas ou
+   * não. Idempotente pelo monthly_key: o job pode rodar quantas vezes for.
    */
   async ensureGrants(contract: ResidentContract, timezone: string, now = new Date(), db: Tx = this.db): Promise<number> {
     if (contract.status !== 'active') return 0;
-    const today = localDateOf(now, timezone);
-    let cycles = openCycles(contractTerms(contract), today);
-    // Com mensalidade, o saldo do ciclo só é liberado depois que a equipe marca o mês como pago.
-    if (contract.monthlyAmountCents && cycles.length) {
-      const paid = await db.income.findMany({ where: { contractId: contract.id, status: 'received', competence: { in: cycles.map((c) => c.key) } }, select: { competence: true } });
-      const paidKeys = new Set(paid.map((i) => i.competence));
-      cycles = cycles.filter((c) => paidKeys.has(c.key));
-    }
+    const cycles = openCycles(contractTerms(contract), localDateOf(now, timezone));
     if (!cycles.length) return 0;
     const { count } = await db.hourGrant.createMany({
       data: cycles.map((c) => ({ contractId: contract.id, cycle: c.key, kind: 'monthly' as const, minutes: contract.monthlyMinutes, monthlyKey: `${contract.id}:${c.key}` })),
@@ -350,27 +292,7 @@ export class ResidentContractService {
     return count;
   }
 
-  /**
-   * Situação da mensalidade de cada ciclo (para explicar um saldo zerado): paga, prevista,
-   * ou nenhuma (contrato sem mensalidade ou mês sem cobrança).
-   */
-  async paymentsOf(contract: ResidentContract, keys: string[]) {
-    const rows = contract.monthlyAmountCents
-      ? await this.db.income.findMany({
-          where: { contractId: contract.id, competence: { in: keys }, status: { not: 'cancelled' } },
-          select: { id: true, competence: true, status: true, expectedOn: true, amountCents: true },
-        })
-      : [];
-    const byKey = new Map(rows.map((r) => [r.competence!, r]));
-    return (key: string): CyclePayment =>
-      !contract.monthlyAmountCents
-        ? { status: 'not_required' }
-        : byKey.get(key)
-          ? { status: byKey.get(key)!.status === 'received' ? 'paid' : 'pending', incomeId: byKey.get(key)!.id, dueOn: toIsoDate(byKey.get(key)!.expectedOn), amountCents: byKey.get(key)!.amountCents }
-          : { status: 'none' };
-  }
-
-  /** Mensalidade prevista do ciclo atual e do próximo, dentro da vigência. Idempotente (contrato, competência). */
+  /** Mensalidade prevista do mês atual e do próximo (vence no dia de pagamento), dentro da vigência. Idempotente (contrato, competência). */
   async generateIncomes(contract: ContractWithRelations | (ResidentContract & { resident: { contactId: string }; space: { name: string } }), timezone: string, now = new Date()): Promise<number> {
     if (contract.status !== 'active' || !contract.monthlyAmountCents) return 0;
     const today = localDateOf(now, timezone);
@@ -383,7 +305,7 @@ export class ResidentContractService {
       const bounds = cycleBounds(key, contract.cycleDay);
       if (bounds.endsOn < terms.startsOn || (terms.endsOn && bounds.startsOn > terms.endsOn)) continue;
       const [y, m] = key.split('-').map(Number) as [number, number];
-      const dueOn = dueDateForCompetence(y, m, contract.paymentDueDay ?? contract.cycleDay);
+      const dueOn = dueDateForCompetence(y, m, contract.cycleDay);
       if (dueOn < createdOn) continue;
       data.push({
         organizationId: contract.organizationId,
@@ -435,7 +357,7 @@ export class ResidentContractService {
         where: { id: inc.id },
         data: {
           amountCents: contract.monthlyAmountCents,
-          expectedOn: fromIsoDate(dueDateForCompetence(y, m, contract.paymentDueDay ?? contract.cycleDay)),
+          expectedOn: fromIsoDate(dueDateForCompetence(y, m, contract.cycleDay)),
           description: `Mensalidade ${contract.space.name}`,
         },
       });
@@ -505,18 +427,14 @@ export class ResidentContractService {
     if (input.monthlyAmountCents != null && (!Number.isInteger(input.monthlyAmountCents) || input.monthlyAmountCents <= 0)) {
       throw new DomainError('validation', 'Valor da mensalidade inválido');
     }
-    day(input.cycleDay, 'dia de renovação do saldo');
-    day(input.bookingOpensDay, 'dia de virada da agenda');
-    day(input.paymentDueDay, 'dia de vencimento', false);
+    day(input.cycleDay, 'dia de pagamento');
     if (!ISO_DATE.test(input.startsOn)) throw new DomainError('validation', 'Informe o início do contrato');
     if (input.endsOn && (!ISO_DATE.test(input.endsOn) || input.endsOn < input.startsOn)) throw new DomainError('validation', 'O fim do contrato deve ser depois do início');
     return {
       spaceId: space.id,
       monthlyMinutes: input.monthlyMinutes,
       monthlyAmountCents: input.monthlyAmountCents ?? null,
-      paymentDueDay: input.paymentDueDay ?? null,
       cycleDay: input.cycleDay,
-      bookingOpensDay: input.bookingOpensDay,
       startsOn: fromIsoDate(input.startsOn),
       endsOn: input.endsOn ? fromIsoDate(input.endsOn) : null,
       notes: input.notes?.trim() || null,

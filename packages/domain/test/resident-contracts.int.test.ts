@@ -1,7 +1,7 @@
 /**
  * Contratos de horas de residentes: concessões por ciclo (sem acumular), reservas pelo workspace
  * com saldo e conflito, cancelamento, check-in (link e QR), uso avulso, e-mails no outbox e eventos.
- * Relógio fixo: sábado, 21/11/2026 10:00 (America/Sao_Paulo). Ciclo no dia 1º, virada no dia 25.
+ * Relógio fixo: sábado, 21/11/2026 10:00 (America/Sao_Paulo). Dia de pagamento: 1º.
  */
 import { randomUUID } from 'node:crypto';
 import { createPrismaClient } from '@coxia/database';
@@ -65,115 +65,84 @@ afterAll(async () => {
 
 describe('contrato', () => {
   it('valida os termos', async () => {
-    const base = { spaceId, monthlyMinutes: 600, cycleDay: 1, bookingOpensDay: 25, startsOn: '2026-11-01' };
+    const base = { spaceId, monthlyMinutes: 600, cycleDay: 1, startsOn: '2026-11-01' };
     await expectDomainError(contracts.create(orgId, lumeId, { ...base, monthlyMinutes: 45 }, staff, NOW), 'validation');
     await expectDomainError(contracts.create(orgId, lumeId, { ...base, cycleDay: 32 }, staff, NOW), 'validation');
     await expectDomainError(contracts.create(orgId, lumeId, { ...base, endsOn: '2026-10-01' }, staff, NOW), 'validation');
   });
 
-  it('criar gera a mensalidade prevista; as horas do ciclo só saem quando a mensalidade é paga', async () => {
+  it('criar já libera as horas do mês, pagas ou não, e gera a mensalidade no dia de pagamento', async () => {
     events.length = 0;
-    const c = await contracts.create(
-      orgId,
-      lumeId,
-      { spaceId, monthlyMinutes: 10 * 60, monthlyAmountCents: 90000, paymentDueDay: 25, cycleDay: 1, bookingOpensDay: 25, startsOn: '2026-11-01' },
-      staff,
-      NOW,
-    );
+    const c = await contracts.create(orgId, lumeId, { spaceId, monthlyMinutes: 10 * 60, monthlyAmountCents: 90000, cycleDay: 1, startsOn: '2026-11-01' }, staff, NOW);
     contractId = c.id;
-    expect(await db.hourGrant.count({ where: { contractId } })).toBe(0);
-    expect((await contracts.balance(orgId, contractId, NOW)).cycles[0]).toMatchObject({ cycle: '2026-11', availableMinutes: 0, payment: { status: 'pending' } });
+    expect((await db.hourGrant.findMany({ where: { contractId } })).map((g) => [g.cycle, g.minutes])).toEqual([['2026-11', 600]]);
+    expect((await contracts.balance(orgId, contractId, NOW)).cycles[0]).toMatchObject({ cycle: '2026-11', grantedMinutes: 600, availableMinutes: 600, renewsOn: '2026-12-01' });
+    // Sem retroativo: novembro venceu (01/11) antes da criação; a primeira mensalidade é a de dezembro.
     const incomes = await db.income.findMany({ where: { contractId }, orderBy: { competence: 'asc' } });
-    expect(incomes.map((i) => [i.competence, i.amountCents, i.expectedOn.toISOString().slice(0, 10), i.status])).toEqual([
-      ['2026-11', 90000, '2026-11-25', 'expected'],
-      ['2026-12', 90000, '2026-12-25', 'expected'],
-    ]);
+    expect(incomes.map((i) => [i.competence, i.amountCents, i.expectedOn.toISOString().slice(0, 10), i.status])).toEqual([['2026-12', 90000, '2026-12-01', 'expected']]);
     expect(events.some((e) => e.type === 'contract.changed' && e.residentId === lumeId)).toBe(true);
-
-    // A admin marca novembro como pago: o saldo do ciclo sai na hora.
-    await incomes_.receive(orgId, incomes[0]!.id, {}, staff, NOW);
-    const grants = await db.hourGrant.findMany({ where: { contractId } });
-    expect(grants.map((g) => [g.cycle, g.minutes])).toEqual([['2026-11', 600]]);
-    expect((await contracts.balance(orgId, contractId, NOW)).cycles[0]).toMatchObject({ availableMinutes: 600, payment: { status: 'paid' } });
 
     // Segundo contrato vigente na mesma sala, com período que cruza o atual: recusado.
     await expectDomainError(
-      contracts.create(orgId, lumeId, { spaceId, monthlyMinutes: 600, monthlyAmountCents: 90000, cycleDay: 5, bookingOpensDay: 4, startsOn: '2026-12-01' }, staff, NOW),
+      contracts.create(orgId, lumeId, { spaceId, monthlyMinutes: 600, monthlyAmountCents: 90000, cycleDay: 5, startsOn: '2026-12-01' }, staff, NOW),
       'conflict',
       'contract_overlap',
     );
 
-    // Contrato sem mensalidade: horas sem depender de pagamento.
-    xpoContractId = (await contracts.create(orgId, xpoId, { spaceId, monthlyMinutes: 4 * 60, cycleDay: 1, bookingOpensDay: 25, startsOn: '2026-11-01' }, staff, NOW)).id;
+    // Contrato sem mensalidade: as horas entram do mesmo jeito.
+    xpoContractId = (await contracts.create(orgId, xpoId, { spaceId, monthlyMinutes: 4 * 60, cycleDay: 1, startsOn: '2026-11-01' }, staff, NOW)).id;
   });
 
-  it('contrato criado depois do vencimento do mês não cobra o mês: a primeira mensalidade é a próxima', async () => {
-    // Criado em 21/11, ciclo no dia 5 e vencimento no dia do ciclo: novembro venceu em 05/11.
-    const late = await contracts.create(orgId, xpoId, { spaceId: otherSpaceId, monthlyMinutes: 600, monthlyAmountCents: 60000, cycleDay: 5, bookingOpensDay: 25, startsOn: '2026-11-21' }, staff, NOW);
-    const incomes = await db.income.findMany({ where: { contractId: late.id }, orderBy: { competence: 'asc' } });
+  it('contrato que começa no meio do mês: as horas entram no início e valem até o próximo dia de pagamento', async () => {
+    const meio = (await residents.create(orgId, { name: 'Meio Teste', phone: `1197${suffix}7`, email: 'meio@teste.art' }, staff)).id;
+    const c = await contracts.create(orgId, meio, { spaceId: otherSpaceId, monthlyMinutes: 600, monthlyAmountCents: 60000, cycleDay: 5, startsOn: '2026-11-23' }, staff, NOW);
+    // Ainda não começou: sem horas e sem agenda.
+    expect(await db.hourGrant.count({ where: { contractId: c.id } })).toBe(0);
+    expect((await contracts.balance(orgId, c.id, NOW)).open).toEqual([]);
+
+    // No dia do início entram as horas do mês inteiro, que valem até a véspera do dia de pagamento.
+    await contracts.runMaintenance(at('2026-11-23T00:30'));
+    const b = await contracts.balance(orgId, c.id, at('2026-11-23T09:00'));
+    expect(b.cycles[0]).toMatchObject({ cycle: '2026-11', grantedMinutes: 600, availableMinutes: 600, renewsOn: '2026-12-05' });
+    expect(b.open).toMatchObject([{ bookableFrom: '2026-11-23', bookableUntil: '2026-12-04' }]);
+
+    // Mensalidade: novembro venceu (05/11) antes da criação; a primeira é a de dezembro, no dia de pagamento.
+    const incomes = await db.income.findMany({ where: { contractId: c.id }, orderBy: { competence: 'asc' } });
     expect(incomes.map((i) => [i.competence, i.expectedOn.toISOString().slice(0, 10)])).toEqual([['2026-12', '2026-12-05']]);
-    // Sem mensalidade em novembro, não há saldo em novembro: as horas começam no ciclo pago.
-    expect((await contracts.balance(orgId, late.id, NOW)).cycles[0]).toMatchObject({ cycle: '2026-11', availableMinutes: 0, payment: { status: 'none' } });
-
-    // "Liberar horas": a equipe libera o mês sem cobrança com um clique; não dá para liberar duas vezes.
-    await contracts.releaseHours(orgId, late.id, '2026-11', staff, NOW);
-    expect((await contracts.balance(orgId, late.id, NOW)).cycles[0]).toMatchObject({ cycle: '2026-11', grantedMinutes: 600, availableMinutes: 600 });
-    await expectDomainError(contracts.releaseHours(orgId, late.id, '2026-11', staff, NOW), 'conflict');
-    // Só ciclos abertos: um mês passado não é liberado.
-    await expectDomainError(contracts.releaseHours(orgId, late.id, '2026-09', staff, NOW), 'validation');
-
     // Mensalidade retroativa gerada antes desta regra: o job cancela (as recebidas ficariam).
     const old = await db.income.create({
-      data: { organizationId: orgId, source: 'room_rental', description: 'Mensalidade Estúdio', amountCents: 60000, expectedOn: new Date('2026-11-05T00:00:00Z'), contractId: late.id, competence: '2026-11' },
+      data: { organizationId: orgId, source: 'room_rental', description: 'Mensalidade Estúdio', amountCents: 60000, expectedOn: new Date('2026-11-05T00:00:00Z'), contractId: c.id, competence: '2026-11' },
     });
     await contracts.runMaintenance(NOW);
     expect((await db.income.findUniqueOrThrow({ where: { id: old.id } })).status).toBe('cancelled');
-    await contracts.end(orgId, late.id, null, staff, NOW);
-    // Encerrado hoje: não libera mais horas.
-    await expectDomainError(contracts.releaseHours(orgId, late.id, '2026-11', staff, NOW), 'validation', 'contract_ending');
+    await contracts.remove(orgId, c.id, staff);
   });
 
-  it('o job é idempotente; na virada, o próximo ciclo só ganha horas depois de pago', async () => {
+  it('no dia de pagamento entram as horas do mês, com os termos novos; as que sobraram expiram', async () => {
     await contracts.runMaintenance(NOW);
     await contracts.runMaintenance(NOW);
     expect(await db.hourGrant.count({ where: { contractId } })).toBe(1);
-    await contracts.runMaintenance(at('2026-11-25T00:30'));
-    const grants = await db.hourGrant.findMany({ where: { contractId }, orderBy: { cycle: 'asc' } });
-    expect(grants.map((g) => g.cycle)).toEqual(['2026-11']);
-    expect(await db.income.count({ where: { contractId } })).toBe(2);
-    expect((await contracts.balance(orgId, contractId, at('2026-11-25T09:00'))).cycles[1]).toMatchObject({ cycle: '2026-12', availableMinutes: 0, payment: { status: 'pending' } });
-  });
 
-  it('liberar as horas de um mês ainda não pago não duplica quando ele é pago', async () => {
-    const solo = (await residents.create(orgId, { name: 'Solo Teste', phone: `1197${suffix}9`, email: 'solo@teste.art' }, staff)).id;
-    const c = await contracts.create(orgId, solo, { spaceId: otherSpaceId, monthlyMinutes: 300, monthlyAmountCents: 50000, cycleDay: 1, bookingOpensDay: 25, startsOn: '2026-11-01' }, staff, at('2026-11-01T09:00'));
-    await contracts.releaseHours(orgId, c.id, '2026-11', staff, NOW);
-    const nov = await db.income.findFirstOrThrow({ where: { contractId: c.id, competence: '2026-11' } });
-    await incomes_.receive(orgId, nov.id, {}, staff, NOW);
-    expect((await db.hourGrant.findMany({ where: { contractId: c.id } })).map((g) => [g.cycle, g.minutes])).toEqual([['2026-11', 300]]);
-    await contracts.end(orgId, c.id, null, staff, NOW);
-  });
-
-  it('mudança de horas vale a partir do próximo ciclo; o atual fica', async () => {
+    // Mudança de horas e mensalidade vale a partir do próximo mês.
     await contracts.update(orgId, contractId, { monthlyMinutes: 12 * 60, monthlyAmountCents: 100000 }, staff, at('2026-11-25T09:00'));
-    // dezembro pago depois da mudança: sai com as horas novas
-    const dec = await db.income.findFirstOrThrow({ where: { contractId, competence: '2026-12' } });
-    await incomes_.receive(orgId, dec.id, {}, staff, at('2026-11-25T09:00'));
-    const grants = await db.hourGrant.findMany({ where: { contractId }, orderBy: { cycle: 'asc' } });
-    expect(grants.map((g) => [g.cycle, g.minutes])).toEqual([
-      ['2026-11', 600],
-      ['2026-12', 720],
-    ]);
-    const incomes = await db.income.findMany({ where: { contractId }, orderBy: { competence: 'asc' } });
-    expect(incomes.map((i) => [i.amountCents, i.status])).toEqual([
-      [90000, 'received'],
-      [100000, 'received'],
-    ]);
-    // volta ao original para os próximos testes
+    // Antes do dia de pagamento, dezembro não abre.
+    await contracts.runMaintenance(at('2026-11-30T23:00'));
+    expect((await db.hourGrant.findMany({ where: { contractId } })).map((g) => [g.cycle, g.minutes])).toEqual([['2026-11', 600]]);
+
+    // Dia 1º: entram as 12h de dezembro, pagas ou não; o que sobrou de novembro não passa.
+    await contracts.runMaintenance(at('2026-12-01T00:30'));
+    const dec = await contracts.balance(orgId, contractId, at('2026-12-01T09:00'));
+    expect(dec.cycles).toHaveLength(1);
+    expect(dec.cycles[0]).toMatchObject({ cycle: '2026-12', grantedMinutes: 720, availableMinutes: 720 });
+    const decIncome = await db.income.findFirstOrThrow({ where: { contractId, competence: '2026-12' } });
+    expect([decIncome.amountCents, decIncome.status]).toEqual([100000, 'expected']);
+
+    // Dezembro pago (usado no encerramento) e horas de volta ao original para os próximos testes.
+    await incomes_.receive(orgId, decIncome.id, {}, staff, at('2026-12-01T09:00'));
     await contracts.update(orgId, contractId, { monthlyMinutes: 600 }, staff, at('2026-11-25T09:00'));
   });
 
-  it('dia de renovação não muda depois que há saldo', async () => {
+  it('dia de pagamento não muda depois que o contrato já recebeu horas', async () => {
     await expectDomainError(contracts.update(orgId, contractId, { cycleDay: 5 }, staff, NOW), 'validation', 'cycle_day_locked');
   });
 });
@@ -199,7 +168,7 @@ describe('reservas do residente', () => {
     expect((closed.details as { conflicts: Array<{ reason: string }> }).conflicts[0]!.reason).toBe('outside_hours');
   });
 
-  it('antes da virada o próximo ciclo está fechado', async () => {
+  it('o mês seguinte só abre no dia de pagamento', async () => {
     await expectDomainError(residentBookings.book(orgId, lumeId, { contractId, startAt: at('2026-12-02T10:00'), endAt: at('2026-12-02T12:00') }, lume, NOW), 'validation', 'cycle_closed');
   });
 
@@ -328,7 +297,7 @@ describe('remover', () => {
     await expectDomainError(contracts.remove(orgId, contractId, staff), 'validation', 'contract_has_payments');
 
     const remoId = (await residents.create(orgId, { name: 'Remo', phone: `1197${suffix}8`, email: 'remo@teste.art' }, staff)).id;
-    const c = await contracts.create(orgId, remoId, { spaceId: otherSpaceId, monthlyMinutes: 600, monthlyAmountCents: 40000, cycleDay: 1, bookingOpensDay: 25, startsOn: '2026-11-01' }, staff, at('2026-11-01T09:00'));
+    const c = await contracts.create(orgId, remoId, { spaceId: otherSpaceId, monthlyMinutes: 600, monthlyAmountCents: 40000, cycleDay: 1, startsOn: '2026-11-01' }, staff, at('2026-11-01T09:00'));
     await contracts.adjust(orgId, c.id, { minutes: 60, note: 'Teste' }, staff, NOW);
     const incomeIds = (await db.income.findMany({ where: { contractId: c.id }, select: { id: true } })).map((i) => i.id);
     expect(incomeIds.length).toBeGreaterThan(0);
@@ -338,7 +307,7 @@ describe('remover', () => {
     expect(await db.hourGrant.count({ where: { contractId: c.id } })).toBe(0);
 
     // Com reserva ativa: cancelar as reservas ou encerrar.
-    const d = await contracts.create(orgId, remoId, { spaceId: otherSpaceId, monthlyMinutes: 600, cycleDay: 1, bookingOpensDay: 25, startsOn: '2026-11-01' }, staff, NOW);
+    const d = await contracts.create(orgId, remoId, { spaceId: otherSpaceId, monthlyMinutes: 600, cycleDay: 1, startsOn: '2026-11-01' }, staff, NOW);
     await residentBookings.book(orgId, remoId, { contractId: d.id, startAt: at('2026-11-30T20:00'), endAt: at('2026-11-30T21:00') }, { channel: 'resident', residentAccountId: 'acc-remo' }, NOW);
     await expectDomainError(contracts.remove(orgId, d.id, staff), 'validation', 'contract_has_bookings');
   });

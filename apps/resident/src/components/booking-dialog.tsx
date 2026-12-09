@@ -14,7 +14,7 @@ import { useTimezone } from '@/providers/auth';
 
 /**
  * Reservar num dia da agenda: horário de início, duração, nome e descrição (só o residente vê)
- * e, se quiser, repetir toda semana até o fim do ciclo.
+ * e, se quiser, repetir toda semana até o fim do mês (véspera do próximo dia de pagamento).
  */
 export function BookingDialog({
   contract,
@@ -89,7 +89,7 @@ export function BookingDialog({
       size="wide"
       onOpenChange={(v) => !v && onClose()}
       title={`Reservar · ${formatDayTitle(date)}`}
-      description={`${contract.space.name} · ${balance ? `${hours(available)} disponíveis no ciclo (até ${brDayMonth(balance.endsOn)})` : ''}`}
+      description={`${contract.space.name} · ${balance ? `${hours(available)} disponíveis até ${brDayMonth(balance.endsOn)}` : ''}`}
       footer={
         <div className="flex w-full justify-end gap-2">
           <Button variant="outline" onClick={onClose}>
@@ -134,7 +134,7 @@ export function BookingDialog({
             <p className="text-sm text-muted-foreground">Escolha o horário de início.</p>
           ) : maxDuration < MIN ? (
             <p role="alert" className="text-sm text-destructive">
-              {available < MIN ? `Saldo insuficiente: o ciclo tem ${hours(Math.max(0, available))} disponíveis.` : 'Não há 1 hora livre a partir deste horário.'}
+              {available < MIN ? `Saldo insuficiente: você tem ${hours(Math.max(0, available))} disponíveis.` : 'Não há 1 hora livre a partir deste horário.'}
             </p>
           ) : (
             <>

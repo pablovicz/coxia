@@ -416,7 +416,7 @@ export class ResidentBookingService {
     const cycle = cycles.find((c) => c.bookableFrom <= date && date <= c.bookableUntil);
     if (cycle) return cycle;
     const last = cycles[cycles.length - 1];
-    throw new DomainError('validation', last ? `A agenda está aberta até ${last.bookableUntil.split('-').reverse().join('/')}` : 'A agenda deste contrato ainda não abriu', {
+    throw new DomainError('validation', last ? `A agenda está aberta até ${last.bookableUntil.split('-').reverse().join('/')}` : 'Este contrato ainda não começou ou já terminou', {
       code: 'cycle_closed',
       openCycles: cycles,
     });

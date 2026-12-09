@@ -87,7 +87,7 @@ export function OccurrenceDialog({ occurrenceId, onClose }: { occurrenceId: stri
       {!o ? (
         <Skeleton className="h-32 w-full" />
       ) : confirm ? (
-        <p className="text-sm">As {hours(o.minutes)} desta reserva voltam para o saldo do ciclo e o convite sai do seu calendário.</p>
+        <p className="text-sm">As {hours(o.minutes)} desta reserva voltam para o saldo do mês e o convite sai do seu calendário.</p>
       ) : (
         <div className="flex flex-col gap-4">
           <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">

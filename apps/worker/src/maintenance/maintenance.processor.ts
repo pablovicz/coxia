@@ -32,7 +32,7 @@ export class MaintenanceScheduler implements OnApplicationBootstrap {
     this.logger.log({ schedules: schedules.map(([n]) => n) }, 'jobs periódicos agendados');
     // Também ao subir: um deploy no dia 1º não espera 6h para gerar as contas do mês.
     await this.queue.add(MAINTENANCE_JOBS.generateBillOccurrences, {}, { removeOnComplete: 100, removeOnFail: 500 });
-    // E o saldo dos contratos: a virada do ciclo não espera o próximo intervalo.
+    // E o saldo dos contratos: as horas do mês entram no dia de pagamento, sem esperar o próximo intervalo.
     await this.queue.add(MAINTENANCE_JOBS.contractHours, {}, { removeOnComplete: 100, removeOnFail: 500 });
   }
 }

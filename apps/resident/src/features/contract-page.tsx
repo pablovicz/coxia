@@ -3,18 +3,18 @@ import { Badge } from '@coxia/ui/components/ui/badge';
 import { Button } from '@coxia/ui/components/ui/button';
 import { Card } from '@coxia/ui/components/ui/card';
 import { Skeleton } from '@coxia/ui/components/ui/input';
-import { formatBRL, formatCompetence, local } from '@coxia/ui/lib/format';
+import { formatBRL, local } from '@coxia/ui/lib/format';
 import { useQuery } from '@tanstack/react-query';
 import { FileDown } from 'lucide-react';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { toast } from 'sonner';
 import { CycleCard } from '@/components/balance';
-import { api, apiBlob, brDate, type ContractDetail, hours, type LedgerEntry } from '@/lib/api';
+import { api, apiBlob, brDate, brDayMonth, type ContractDetail, hours, type LedgerEntry } from '@/lib/api';
 import { useCheckInEnabled, useTimezone } from '@/providers/auth';
 
 function ledgerLabel(e: LedgerEntry, checkIn: boolean) {
-  if (e.kind === 'monthly') return 'Horas do ciclo';
+  if (e.kind === 'monthly') return 'Horas do mês';
   if (e.kind === 'adjustment') return e.note ? `Ajuste da equipe — ${e.note}` : 'Ajuste da equipe';
   if (!checkIn) return e.attendance === 'checked_in' || e.attendance === 'no_show' ? 'Reserva realizada' : 'Reserva';
   const a = { upcoming: 'Reserva', in_progress: 'Reserva (agora)', checked_in: 'Reserva · check-in feito', no_show: 'Reserva · sem check-in' } as const;
@@ -44,10 +44,9 @@ export function ContractPage() {
   }
 
   const terms: Array<[string, string]> = [
-    ['Horas por ciclo', hours(c.monthlyMinutes)],
-    ['Renovação do saldo', `todo dia ${c.cycleDay}`],
-    ['Agenda do próximo ciclo abre', `todo dia ${c.bookingOpensDay}`],
-    ['Mensalidade', c.monthlyAmountCents ? `${formatBRL(c.monthlyAmountCents)}${c.paymentDueDay ? `, vence dia ${c.paymentDueDay}` : ''}` : '—'],
+    ['Horas por mês', hours(c.monthlyMinutes)],
+    ['Dia de pagamento', `todo dia ${c.cycleDay}`],
+    ['Mensalidade', c.monthlyAmountCents ? formatBRL(c.monthlyAmountCents) : '—'],
     ['Vigência', c.endsOn ? `${brDate(c.startsOn)} a ${brDate(c.endsOn)}` : `desde ${brDate(c.startsOn)}`],
   ];
 
@@ -79,15 +78,15 @@ export function ContractPage() {
           ))}
         </dl>
         <p className="mt-4 text-xs text-muted-foreground">
-          As horas não acumulam de um ciclo para o outro. Reservar já usa as horas; cancelar antes do início devolve.{' '}
+          As horas do mês entram no dia de pagamento e não acumulam: o que sobra não passa para o mês seguinte. Reservar já usa as horas; cancelar antes do início devolve.{' '}
           {checkIn ? 'Faltas e check-in atrasado contam a reserva inteira.' : 'Sem cancelamento, as horas são debitadas no horário da reserva.'}
         </p>
       </Card>
 
       <div className="flex flex-col gap-6">
         {cycles.map((cy) => (
-          <section key={cy.cycle} aria-label={`Ciclo de ${formatCompetence(cy.cycle)}`}>
-            <CycleCard space={c.space} b={cy} label={`Ciclo de ${formatCompetence(cy.cycle)}`}>
+          <section key={cy.cycle} aria-label={`Saldo até ${brDayMonth(cy.endsOn)}`}>
+            <CycleCard space={c.space} b={cy} label={`Saldo até ${brDayMonth(cy.endsOn)}`}>
               <h3 className="mt-5 text-sm font-semibold">Extrato</h3>
               <ul className="mt-2 divide-y text-sm">
                 {cy.ledger.map((e, i) => (

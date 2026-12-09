@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cycleBookingOpensOn, cycleBounds, cycleForDate, cyclesBetween, openCycles, shiftCycleKey } from './cycles';
+import { cycleBounds, cycleForDate, cyclesBetween, openCycles, shiftCycleKey } from './cycles';
 
 describe('ciclos do contrato', () => {
   it('desloca a chave do ciclo entre anos', () => {
@@ -27,28 +27,18 @@ describe('ciclos do contrato', () => {
     expect(cycleForDate('2027-02-28', 31).key).toBe('2027-02');
   });
 
-  it.each([
-    // [ciclo, dia do ciclo, dia de virada, abre em]
-    ['2026-12', 1, 25, '2026-11-25'],
-    ['2026-12', 10, 5, '2026-12-05'],
-    ['2026-12', 5, 5, '2026-12-05'], // virada = reset
-    ['2027-03', 1, 31, '2027-02-28'],
-  ])('ciclo %s (dia %i) com virada no dia %i abre em %s', (key, cycleDay, opens, expected) => {
-    expect(cycleBookingOpensOn(key, cycleDay, opens)).toBe(expected);
-  });
-
   describe('openCycles', () => {
-    const terms = { cycleDay: 1, bookingOpensDay: 25, startsOn: '2026-01-01', endsOn: null };
+    const terms = { cycleDay: 1, startsOn: '2026-01-01', endsOn: null };
 
-    it('antes da virada só o ciclo atual, a partir de hoje', () => {
+    it('só o mês atual, a partir de hoje', () => {
       expect(openCycles(terms, '2026-11-21')).toEqual([
         { key: '2026-11', startsOn: '2026-11-01', endsOn: '2026-11-30', bookableFrom: '2026-11-21', bookableUntil: '2026-11-30' },
       ]);
     });
 
-    it('depois da virada o ciclo seguinte também abre', () => {
-      expect(openCycles(terms, '2026-11-25').map((c) => c.key)).toEqual(['2026-11', '2026-12']);
-      expect(openCycles(terms, '2026-11-25')[1]!.bookableFrom).toBe('2026-12-01');
+    it('o mês seguinte abre no dia de pagamento, não antes', () => {
+      expect(openCycles(terms, '2026-11-30').map((c) => c.key)).toEqual(['2026-11']);
+      expect(openCycles(terms, '2026-12-01').map((c) => c.key)).toEqual(['2026-12']);
     });
 
     it('respeita o fim do contrato', () => {
@@ -56,17 +46,15 @@ describe('ciclos do contrato', () => {
       expect(openCycles(ending, '2026-11-26')).toEqual([
         { key: '2026-11', startsOn: '2026-11-01', endsOn: '2026-11-30', bookableFrom: '2026-11-26', bookableUntil: '2026-11-27' },
       ]);
+      expect(openCycles(ending, '2026-11-28')).toEqual([]);
     });
 
-    it('contrato que começa no próximo ciclo abre na virada', () => {
-      const future = { ...terms, startsOn: '2026-12-01' };
-      expect(openCycles(future, '2026-11-20')).toEqual([]);
-      expect(openCycles(future, '2026-11-25').map((c) => c.key)).toEqual(['2026-12']);
-    });
-
-    it('contrato que começa no meio do ciclo reserva a partir do início dele', () => {
+    it('contrato que ainda não começou não abre; no início, abre o mês até o próximo dia de pagamento', () => {
       const mid = { ...terms, startsOn: '2026-11-23' };
-      expect(openCycles(mid, '2026-11-21')[0]!.bookableFrom).toBe('2026-11-23');
+      expect(openCycles(mid, '2026-11-21')).toEqual([]);
+      expect(openCycles(mid, '2026-11-23')).toEqual([
+        { key: '2026-11', startsOn: '2026-11-01', endsOn: '2026-11-30', bookableFrom: '2026-11-23', bookableUntil: '2026-11-30' },
+      ]);
     });
   });
 

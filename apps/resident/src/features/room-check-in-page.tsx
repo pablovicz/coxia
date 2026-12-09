@@ -80,7 +80,7 @@ export function RoomCheckInPage() {
   } else if (s.state === 'unavailable') {
     const msg = {
       closed: 'A sala está fechada agora.',
-      no_balance: `Seu saldo do ciclo não tem 1 hora livre (${hours(s.availableMinutes ?? 0)} disponíveis).`,
+      no_balance: `Seu saldo do mês não tem 1 hora livre (${hours(s.availableMinutes ?? 0)} disponíveis).`,
       too_short: 'Não há 1 hora livre a partir de agora antes da próxima reserva ou do fechamento.',
       contract_closed: 'O seu contrato desta sala não está vigente hoje.',
     }[s.reason];
@@ -92,7 +92,7 @@ export function RoomCheckInPage() {
       <div className="flex flex-col gap-4">
         <div>
           <h1 className="font-display text-2xl font-semibold">Sala livre agora</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Você não tem reserva neste horário. Por quanto tempo vai usar? Saldo do ciclo: {hours(s.availableMinutes)}.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Você não tem reserva neste horário. Por quanto tempo vai usar? Saldo do mês: {hours(s.availableMinutes)}.</p>
         </div>
         <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Duração">
           {options.map((m) => (

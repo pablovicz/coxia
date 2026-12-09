@@ -28,7 +28,7 @@ export const MAINTENANCE_JOBS = {
   refreshContactProfiles: 'refresh-contact-profiles',
   /** E-mails do outbox (convites e reservas dos residentes); independe do WhatsApp. */
   dispatchEmailOutbox: 'dispatch-email-outbox',
-  /** Saldo de horas dos contratos (concessão do ciclo, virada) e mensalidades previstas. */
+  /** Saldo de horas dos contratos (horas do mês no dia de pagamento) e mensalidades previstas. */
   contractHours: 'contract-hours',
 } as const;
 export type MaintenanceJobName = (typeof MAINTENANCE_JOBS)[keyof typeof MAINTENANCE_JOBS];

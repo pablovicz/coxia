@@ -48,6 +48,9 @@ function slot(daysAhead: number, hhmm: string) {
   return new Date(`${date}T${hhmm}:00-03:00`);
 }
 
+/** Dia do mês de hoje (America/Sao_Paulo). */
+const todayDay = Number(new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }).slice(8, 10));
+
 /** Lê o token do e-mail de convite enfileirado e troca por um conhecido (o banco só guarda o hash). */
 async function inviteToken(email: string) {
   const delivery = await prisma.notificationDelivery.findFirstOrThrow({ where: { recipient: email, channel: 'email' }, orderBy: { createdAt: 'desc' } });
@@ -77,26 +80,15 @@ describe('acesso do residente', () => {
       (await http().post('/residents').set(auth(adminToken)).send({ name, phone, email }).expect(201)).body.id as string;
     lumeId = await mk('Coletivo Lume', `4199${run.replace(/\D/g, '0').slice(0, 7).padEnd(7, '1')}`, lumeEmail);
     xpoId = await mk('Cia XPO', `4198${run.replace(/\D/g, '0').slice(0, 7).padEnd(7, '2')}`, xpoEmail);
+    // Dia de pagamento = hoje: o mês aberto vai de hoje até a véspera do mesmo dia no mês que vem,
+    // então "amanhã" (usado nas reservas abaixo) cai sempre nele, mesmo no fim do mês.
     const res = await http()
       .post(`/residents/${lumeId}/contracts`)
       .set(auth(adminToken))
-      .send({ spaceId, monthlyMinutes: 600, monthlyAmountCents: 90000, cycleDay: 1, bookingOpensDay: 15, startsOn: '2026-01-01' })
+      .send({ spaceId, monthlyMinutes: 600, monthlyAmountCents: 90000, cycleDay: todayDay, startsOn: '2026-01-01' })
       .expect(201);
     contractId = res.body.id;
-    // Horas só saem com a mensalidade paga: marca o ciclo atual e o próximo como pagos.
-    const month = (offset: number) => {
-      const [y, m] = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }).slice(0, 7).split('-').map(Number) as [number, number];
-      const d = new Date(Date.UTC(y, m - 1 + offset, 1));
-      return d.toISOString().slice(0, 7);
-    };
-    for (const competence of [month(0), month(1)]) {
-      await prisma.income.upsert({
-        where: { contractId_competence: { contractId, competence } },
-        update: { status: 'received', receivedOn: new Date(), receivedAmountCents: 90000 },
-        create: { organizationId: orgId, source: 'room_rental', description: 'Mensalidade Sala Média', amountCents: 90000, expectedOn: new Date(`${competence}-01T00:00:00Z`), contractId, competence, status: 'received', receivedOn: new Date(), receivedAmountCents: 90000 },
-      });
-    }
-    await http().post(`/residents/${xpoId}/contracts`).set(auth(adminToken)).send({ spaceId, monthlyMinutes: 120, cycleDay: 1, bookingOpensDay: 15, startsOn: '2026-01-01' }).expect(201);
+    await http().post(`/residents/${xpoId}/contracts`).set(auth(adminToken)).send({ spaceId, monthlyMinutes: 120, cycleDay: todayDay, startsOn: '2026-01-01' }).expect(201);
   });
 
   it('convite → definir senha → login; link vale uma vez', async () => {
@@ -141,7 +133,6 @@ describe('reservas pelo workspace', () => {
     const startAt = slot(1, '14:00');
     const endAt = new Date(startAt.getTime() + 2 * 3600_000);
     const res = await http().post('/me/bookings').set(auth(lumeToken)).set('idempotency-key', randomUUID()).send({ contractId, startAt: startAt.toISOString(), endAt: endAt.toISOString() });
-    // amanhã cai no ciclo atual ou, depois da virada (dia 15), no próximo, que já está aberto
     expect(res.status).toBe(201);
     occurrenceId = res.body.occurrences[0].id;
     const agenda = await http().get('/bookings').query({ from: startAt.toISOString(), to: endAt.toISOString() }).set(auth(adminToken)).expect(200);

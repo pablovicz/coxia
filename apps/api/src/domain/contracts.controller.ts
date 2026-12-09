@@ -16,20 +16,16 @@ export const contractSchema = z.object({
   spaceId: z.string().min(1),
   monthlyMinutes: z.number().int().positive().multipleOf(30),
   monthlyAmountCents: z.number().int().positive().nullish(),
-  paymentDueDay: day.nullish(),
   cycleDay: day,
-  bookingOpensDay: day,
   startsOn: isoDate,
   endsOn: isoDate.nullish(),
   notes: z.string().max(2000).nullish(),
 });
 const endSchema = z.object({ endsOn: isoDate.nullish() });
 const provisionalSchema = z.object({ password: z.string().min(8).max(200) });
-const cycleKey = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const adjustSchema = z.object({
   minutes: z.number().int().multipleOf(30).refine((m) => m !== 0, 'Ajuste diferente de zero'),
   note: z.string().trim().min(1).max(300),
-  cycle: cycleKey.nullish(),
 });
 
 const FILE_MAX = 10 * 1024 * 1024;
@@ -75,7 +71,7 @@ export class ContractsController {
     return this.contracts.end(user.organizationId, id, body.endsOn ?? null, webActor(user));
   }
 
-  /** Aumenta ou diminui o saldo do ciclo (atual ou o próximo já aberto). */
+  /** Aumenta ou diminui o saldo do mês atual. */
   @Roles('owner', 'admin')
   @Post('contracts/:id/adjustments')
   adjust(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(v(adjustSchema)) body: z.infer<typeof adjustSchema>) {
@@ -89,14 +85,6 @@ export class ContractsController {
   async remove(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     const { storageKeys } = await this.contracts.remove(user.organizationId, id, webActor(user));
     await Promise.all(storageKeys.map((k) => this.storage.delete(k).catch(() => undefined)));
-  }
-
-  /** Libera as horas do ciclo sem esperar a mensalidade (mês sem cobrança ou ainda não pago). */
-  @Roles('owner', 'admin')
-  @Post('contracts/:id/cycles/:cycle/release')
-  @HttpCode(204)
-  async release(@CurrentUser() user: AuthUser, @Param('id') id: string, @Param('cycle', v(cycleKey)) cycle: string) {
-    await this.contracts.releaseHours(user.organizationId, id, cycle, webActor(user));
   }
 
   @Roles('owner', 'admin')
