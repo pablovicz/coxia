@@ -131,6 +131,29 @@ describe('reserva semanal com horário por dia', () => {
     await expectDomainError(bookings.create(orgId, { spaceId: salaId, weekly: { startsOn: '2026-11-16', slots: [] } }, actor, NOW), 'validation');
   });
 
+  it('série que só começa no futuro: nada antes do início; materializa mesmo além dos 6 meses de hoje', async () => {
+    // Hoje é 13/11/2026; a série começa em 07/06/2027 (mais de 182 dias à frente).
+    const r = await bookings.create(
+      orgId,
+      {
+        spaceId: salaId,
+        weekly: { startsOn: '2027-06-07', until: null, slots: [{ weekday: 1, start: '08:00', end: '09:00' }] },
+        responsibleName: 'Turma de janeiro',
+        responsiblePhone: '11955556666',
+      },
+      actor,
+      NOW,
+    );
+    const occ = await db.bookingOccurrence.findMany({ where: { bookingId: r.booking.id }, orderBy: { startAt: 'asc' } });
+    expect(occ[0]!.startAt.toISOString().slice(0, 10)).toBe('2027-06-07');
+    expect(occ.length).toBe(27);
+    expect(r.booking.seriesStartsOn!.toISOString().slice(0, 10)).toBe('2027-06-07');
+    expect(r.booking.materializedUntil!.toISOString().slice(0, 10)).toBe('2027-12-06');
+    // O job diário não mexe até hoje + horizonte passar do que já está materializado.
+    await bookings.extendSeries(NOW);
+    expect(await db.bookingOccurrence.count({ where: { bookingId: r.booking.id } })).toBe(27);
+  });
+
   it('cancelar "toda a reserva" encerra todos os dias do grupo', async () => {
     const r = await bookings.create(
       orgId,

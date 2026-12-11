@@ -2356,6 +2356,27 @@ test.describe('interação acessível', () => {
     expect(req.postDataJSON().contactId).toBe('k2');
   });
 
+  test('reserva recorrente que só começa no futuro', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/agenda');
+    await page.getByRole('button', { name: 'Nova reserva' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Nova reserva' });
+    await dialog.getByRole('radio', { name: 'Sim, toda semana' }).click();
+    // Hoje é sexta (06/11); a série começa numa segunda de janeiro e o dia marcado acompanha.
+    await dialog.getByLabel('Começa em').fill('2027-01-04');
+    await expect(dialog.getByRole('button', { name: 'segunda' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialog.getByRole('button', { name: 'sexta' })).toHaveAttribute('aria-pressed', 'false');
+    await expect(dialog.getByText('1ª data: segunda, 04/01/2027')).toBeVisible();
+    await dialog.getByLabel('Buscar contato').fill('carla');
+    await dialog.getByRole('button', { name: /Carla \(iluminação\)/ }).click();
+    await snap(page, 'booking-future-start.png');
+    const [req] = await Promise.all([
+      page.waitForRequest((r) => r.url().endsWith('/bookings') && r.method() === 'POST'),
+      dialog.getByRole('button', { name: 'Reservar' }).click(),
+    ]);
+    expect(req.postDataJSON().weekly).toEqual({ startsOn: '2027-01-04', until: null, slots: [{ weekday: 1, start: '14:00', end: '16:00' }] });
+  });
+
   test('reserva sem responsável não é enviada', async ({ page }) => {
     await mockApi(page);
     await page.goto('/agenda');
