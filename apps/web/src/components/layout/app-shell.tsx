@@ -1,7 +1,6 @@
 import { BrandMark } from '@coxia/ui/components/brand-mark';
 import { Bell, CalendarClock, CalendarDays, DoorOpen, UserCheck, Fingerprint, FolderKanban, House, Inbox, ListChecks, LogOut, MessageCircle, ReceiptText, Settings, Store, Users } from 'lucide-react';
 import { NavLink, Outlet } from 'react-router';
-import { ThemeSwitch } from '@coxia/ui/components/theme-switch';
 import { UserAvatar } from '@/components/user-avatar';
 import { Button } from '@coxia/ui/components/ui/button';
 import { canManage, canSeeContacts } from '@/lib/api';
@@ -63,12 +62,15 @@ export function AppShell() {
 
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[252px_1fr]">
+      {/* Sidebar com a altura da tela e nada vaza: o menu rola por dentro; a janela rola só com a página. */}
       <aside
         aria-label="Menu principal"
-        className="sticky top-0 hidden h-dvh flex-col gap-8 border-r border-sidebar-border bg-sidebar p-5 text-sidebar-foreground lg:flex"
+        className="sticky top-0 hidden h-dvh flex-col gap-6 overflow-hidden border-r border-sidebar-border bg-sidebar p-5 text-sidebar-foreground lg:flex"
       >
-        <Brand />
-        <nav className="flex flex-col gap-1">
+        <div className="shrink-0">
+          <Brand />
+        </div>
+        <nav className="-mx-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain px-1">
           {items.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
@@ -86,8 +88,7 @@ export function AppShell() {
             </NavLink>
           ))}
         </nav>
-        <div className="mt-auto flex flex-col gap-4">
-          <ThemeSwitch className="self-start" />
+        <div className="flex shrink-0 flex-col gap-4">
           <div className="flex items-center gap-3">
             <UserAvatar userId={session?.user.id} name={session?.user.name} version={session?.user.avatarUpdatedAt} />
             <div className="min-w-0 flex-1 text-sm leading-tight">
@@ -106,8 +107,7 @@ export function AppShell() {
         <header className="sticky top-0 z-10 flex items-center justify-between border-b bg-background/90 px-4 py-3 backdrop-blur lg:hidden">
           <Brand />
           <div className="flex items-center gap-2">
-            <ThemeSwitch />
-            {/* No celular, Configurações (e "Sair") ficam fora da navegação inferior: atalho aqui. */}
+            {/* Tema fica só em Configurações → Aparência. No celular, Configurações (e "Sair") ficam fora da navegação inferior: atalho aqui. */}
             <NavLink
               to="/configuracoes"
               aria-label="Configurações"
