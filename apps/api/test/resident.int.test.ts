@@ -195,6 +195,47 @@ describe('reservas pelo workspace', () => {
   });
 });
 
+describe('reservas pela administração (pelo residente)', () => {
+  it('admin vê os horários e reserva pelo residente: desconta do saldo, o residente vê e recebe o convite; equipe não reserva', async () => {
+    const day = slot(1, '00:00').toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+    const avail = await http().get(`/contracts/${contractId}/availability`).query({ from: day, to: day }).set(auth(adminToken)).expect(200);
+    expect(avail.body.days[0]).toMatchObject({ date: day });
+
+    const before = (await http().get(`/contracts/${contractId}`).set(auth(adminToken)).expect(200)).body.cycles[0].availableMinutes as number;
+    const startAt = slot(1, '08:00');
+    const endAt = new Date(startAt.getTime() + 3600_000);
+    const body = { startAt: startAt.toISOString(), endAt: endAt.toISOString(), label: 'Ensaio marcado pela casa' };
+
+    const staffEmail = `staff-${run}@coxia.test`;
+    const staffUser = await prisma.user.create({ data: { email: staffEmail, name: 'Equipe', passwordHash: await bcrypt.hash('senha-forte-123', 4) } });
+    await prisma.organizationMember.create({ data: { organizationId: orgId, userId: staffUser.id, role: 'staff' } });
+    const staffToken = (await http().post('/auth/login').send({ email: staffEmail, password: 'senha-forte-123' }).expect(200)).body.accessToken;
+    await http().post(`/contracts/${contractId}/bookings`).set(auth(staffToken)).send(body).expect(403);
+
+    const res = await http().post(`/contracts/${contractId}/bookings`).set(auth(adminToken)).set('idempotency-key', randomUUID()).send(body).expect(201);
+    const occurrenceId = res.body.occurrences[0].id as string;
+    const after = (await http().get(`/contracts/${contractId}`).set(auth(adminToken)).expect(200)).body.cycles[0].availableMinutes as number;
+    expect(before - after).toBe(60);
+
+    const agenda = await http().get('/bookings').query({ from: startAt.toISOString(), to: endAt.toISOString() }).set(auth(adminToken)).expect(200);
+    expect(agenda.body.find((o: { id: string }) => o.id === occurrenceId)?.booking).toMatchObject({ contractId, source: 'staff' });
+    const mine = await http().get(`/me/bookings/occurrences/${occurrenceId}`).set(auth(lumeToken)).expect(200);
+    expect(mine.body).toMatchObject({ contractId, label: 'Ensaio marcado pela casa' });
+    expect(await prisma.notificationDelivery.count({ where: { recipient: lumeEmail, channel: 'email', payload: { path: ['occurrenceId'], equals: occurrenceId } } })).toBe(1);
+
+    // Mesmo horário de novo: conflito. Sem saldo: recusado como no workspace.
+    await http().post(`/contracts/${contractId}/bookings`).set(auth(adminToken)).set('idempotency-key', randomUUID()).send(body).expect(409);
+    const long = { startAt: slot(2, '08:00').toISOString(), endAt: new Date(slot(2, '08:00').getTime() + (after + 60) * 60_000).toISOString() };
+    const short = await http().post(`/contracts/${contractId}/bookings`).set(auth(adminToken)).set('idempotency-key', randomUUID()).send(long);
+    expect(short.status).toBe(422);
+    expect(short.body.details).toMatchObject({ code: 'insufficient_hours' });
+
+    // Contrato de outra organização não existe para esta.
+    await http().post(`/contracts/nao-existe/bookings`).set(auth(adminToken)).send(body).expect(404);
+    await http().post(`/me/bookings/occurrences/${occurrenceId}/cancel`).set(auth(lumeToken)).expect(200);
+  });
+});
+
 describe('senha provisória', () => {
   it('admin define; residente entra, só acessa a troca, troca e segue com o token novo', async () => {
     await http().post(`/residents/${xpoId}/access/password`).set(auth(adminToken)).send({ password: 'curta' }).expect(400);

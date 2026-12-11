@@ -200,6 +200,7 @@ export class ResidentBookingService {
   /**
    * Nova reserva (avulsa ou semanal até o fim do ciclo). Regras: sala do contrato, blocos de 30 min,
    * no mínimo 1 h, no futuro, dentro de um ciclo aberto e com saldo no ciclo em que cada data cai.
+   * A administração também reserva pelo residente (actor da equipe): mesmas regras e o mesmo convite.
    */
   async book(organizationId: string, residentId: string, input: ResidentBookingInput, actor: Actor, now = new Date()) {
     const org = await getOrganization(this.db, organizationId);
@@ -229,7 +230,7 @@ export class ResidentBookingService {
         hourlyRateCents: null,
         periodRateCents: null,
         contractId: contract.id,
-        source: 'resident',
+        source: actor.channel === 'resident' ? 'resident' : 'staff',
         residentLabel: extra.label,
         residentNotes: extra.notes,
         onConflict: input.onConflict ?? 'fail',
