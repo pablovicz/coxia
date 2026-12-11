@@ -1410,9 +1410,12 @@ model ResidentContract {
 enum HourGrantKind {
   monthly
   adjustment
+  /// Horas consumidas registradas pela equipe (uso sem reserva): contam como usadas.
+  usage
 }
 
-/// Horas de um ciclo do contrato: a concessão mensal (uma por ciclo) e os ajustes da equipe (+/−).
+/// Horas de um ciclo do contrato: a concessão mensal (uma por ciclo), os ajustes da equipe (+/−)
+/// e as horas consumidas registradas pela equipe (minutes positivo = quanto foi usado).
 model HourGrant {
   id          String        @id @default(cuid())
   contractId  String        @map("contract_id")
@@ -1422,6 +1425,8 @@ model HourGrant {
   /// Minutos (ajuste pode ser negativo).
   minutes     Int
   note        String?
+  /// Só nas horas consumidas: o dia (local) em que o residente usou a sala.
+  usedOn      DateTime?     @map("used_on") @db.Date
   /// Só na concessão mensal: "<contrato>:<ciclo>" — impede duplicar com o job rodando várias vezes.
   monthlyKey  String?       @unique @map("monthly_key")
   actorUserId String?       @map("actor_user_id")

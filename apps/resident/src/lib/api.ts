@@ -90,7 +90,8 @@ export interface Occurrence {
 
 export interface LedgerEntry {
   at: string;
-  kind: 'monthly' | 'adjustment' | 'booking';
+  /** usage: horas consumidas registradas pela equipe (uso sem reserva). */
+  kind: 'monthly' | 'adjustment' | 'usage' | 'booking';
   minutes: number;
   note?: string | null;
   occurrenceId?: string;

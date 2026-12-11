@@ -50,6 +50,20 @@ describe('saldo de horas do contrato', () => {
     expect(b).toMatchObject({ adjustedMinutes: -780, availableMinutes: -180 });
   });
 
+  it('horas consumidas registradas pela equipe contam como usadas e aparecem no extrato no dia do uso', () => {
+    const usage: BalanceGrant = { cycle: '2026-11', kind: 'usage', minutes: 90, note: 'sem reserva', usedOn: '2026-11-03', createdAt: NOW };
+    const grants = [grant('2026-11', 600), usage];
+    const o = [occ('2026-11-10T14:00', '2026-11-10T16:00')];
+    expect(cycleBalance('2026-11', grants, o, terms, NOW)).toMatchObject({ adjustedMinutes: 0, usedMinutes: 210, availableMinutes: 390 });
+    expect(cycleBalance('2026-12', grants, o, terms, NOW).usedMinutes).toBe(0);
+    const l = cycleLedger('2026-11', grants, o, terms, NOW);
+    expect(l.map((e) => [e.kind, e.minutes, e.at.toISOString()])).toEqual([
+      ['monthly', 600, at('2026-11-01T00:00').toISOString()],
+      ['usage', -90, at('2026-11-03T00:00').toISOString()],
+      ['booking', -120, at('2026-11-10T14:00').toISOString()],
+    ]);
+  });
+
   it('a reserva consome o ciclo do dia em que começa (dia de reset 5)', () => {
     const t = { cycleDay: 5, timezone: TZ };
     const grants = [grant('2026-11', 240), grant('2026-12', 240)];
