@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FilePlus2, FileText, Plus } from 'lucide-react';
+import { CalendarPlus, FilePlus2, FileText, Plus } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { toast } from 'sonner';
 import { EmptyState } from '@coxia/ui/components/empty-state';
@@ -25,6 +25,7 @@ import {
   uploadContractFile,
 } from '@/lib/api';
 import { useCheckInEnabled } from '@/providers/auth-provider';
+import { ResidentBookingDialog } from './resident-booking-dialog';
 
 const brDate = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
 const brDayMonth = (iso: string) => iso.slice(5, 10).split('-').reverse().join('/');
@@ -428,6 +429,7 @@ export function ResidentContracts({ residentId, admin, tz }: { residentId: strin
   const [form, setForm] = useState<{ contract?: ResidentContract } | null>(null);
   const [adjusting, setAdjusting] = useState<ResidentContract | null>(null);
   const [recordingUsage, setRecordingUsage] = useState<ResidentContract | null>(null);
+  const [booking, setBooking] = useState<ResidentContract | null>(null);
   const [statement, setStatement] = useState<ResidentContract | null>(null);
   const [ending, setEnding] = useState<ResidentContract | null>(null);
   const [removing, setRemoving] = useState<ResidentContract | null>(null);
@@ -498,6 +500,11 @@ export function ResidentContracts({ residentId, admin, tz }: { residentId: strin
                   ) : null}
                   {admin && c.status === 'active' ? (
                     <>
+                      {c.balance?.open.length ? (
+                        <Button size="sm" onClick={() => setBooking(c)}>
+                          <CalendarPlus aria-hidden /> Reservar
+                        </Button>
+                      ) : null}
                       <Button size="sm" variant="outline" onClick={() => setAdjusting(c)}>
                         Ajustar saldo
                       </Button>
@@ -527,6 +534,7 @@ export function ResidentContracts({ residentId, admin, tz }: { residentId: strin
       </CardContent>
       {form ? <ContractForm residentId={residentId} contract={form.contract} onClose={() => setForm(null)} /> : null}
       {adjusting ? <AdjustDialog contract={adjusting} onClose={() => setAdjusting(null)} /> : null}
+      {booking ? <ResidentBookingDialog contract={booking} tz={tz} onClose={() => setBooking(null)} /> : null}
       {recordingUsage ? <UsageDialog contract={recordingUsage} tz={tz} onClose={() => setRecordingUsage(null)} /> : null}
       {statement ? <StatementDialog contract={statement} tz={tz} onClose={() => setStatement(null)} /> : null}
       {ending ? <EndDialog contract={ending} onClose={() => setEnding(null)} /> : null}

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, Param, Patch, Post, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import { DomainError, ResidentAccountService, ResidentBookingService, ResidentContractService } from '@coxia/domain';
 import type { Response } from 'express';
 import { randomUUID } from 'node:crypto';
@@ -7,7 +7,7 @@ import { type AuthUser, CurrentUser, Roles } from '../auth/decorators';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { StorageService } from '../storage/storage.service';
 import { sniffProof } from './controllers';
-import { isoDate, webActor } from './schemas';
+import { isoDate, isoDateTime, webActor } from './schemas';
 
 const v = <S extends z.ZodType>(s: S) => new ZodValidationPipe(s);
 
@@ -26,6 +26,15 @@ const provisionalSchema = z.object({ password: z.string().min(8).max(200) });
 const adjustSchema = z.object({
   minutes: z.number().int().multipleOf(30).refine((m) => m !== 0, 'Ajuste diferente de zero'),
   note: z.string().trim().min(1).max(300),
+});
+const dayRangeSchema = z.object({ from: isoDate, to: isoDate });
+const residentBookSchema = z.object({
+  startAt: isoDateTime,
+  endAt: isoDateTime,
+  repeatWeekly: z.boolean().optional(),
+  onConflict: z.enum(['fail', 'skip']).optional(),
+  label: z.string().max(80).nullish(),
+  notes: z.string().max(1000).nullish(),
 });
 const usageSchema = z.object({
   minutes: z.number().int().positive().multipleOf(30),
@@ -166,6 +175,23 @@ export class ContractsController {
   @Delete('residents/:id/access')
   disable(@CurrentUser() user: AuthUser, @Param('id') residentId: string) {
     return this.accounts.disable(user.organizationId, residentId, webActor(user));
+  }
+
+  // ───────────── reservas pelo residente ─────────────
+
+  /** Horários livres da sala do contrato, como o residente vê no workspace. */
+  @Get('contracts/:id/availability')
+  async availability(@CurrentUser() user: AuthUser, @Param('id') id: string, @Query(v(dayRangeSchema)) q: z.infer<typeof dayRangeSchema>) {
+    const c = await this.contracts.get(user.organizationId, id);
+    return this.residentBookings.availability(user.organizationId, c.residentId, id, q.from, q.to);
+  }
+
+  /** A administração reserva pelo residente: consome o saldo do contrato e o residente recebe o convite. */
+  @Roles('owner', 'admin')
+  @Post('contracts/:id/bookings')
+  async book(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(v(residentBookSchema)) body: z.infer<typeof residentBookSchema>) {
+    const c = await this.contracts.get(user.organizationId, id);
+    return this.residentBookings.book(user.organizationId, c.residentId, { ...body, contractId: id }, webActor(user));
   }
 
   // ───────────── check-in pela equipe ─────────────

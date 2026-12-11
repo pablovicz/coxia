@@ -9,7 +9,7 @@ import { DateTime } from 'luxon';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { ApiBodyError, apiSend, brDayMonth, type Conflict, type Contract, type CycleBalance, hours, type Interval, type OpenCycle } from '@/lib/api';
-import { MIN, slotsOf, STEP } from '@/lib/slots';
+import { MIN, slotsOf, STEP } from '@coxia/ui/lib/slots';
 import { useTimezone } from '@/providers/auth';
 
 /**

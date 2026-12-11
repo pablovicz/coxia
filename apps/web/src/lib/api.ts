@@ -1022,6 +1022,15 @@ export interface ContractBalance {
   cycles: Array<CycleBalance & { ledger: LedgerEntry[] }>;
 }
 
+/** Horários da sala do contrato (como o residente vê no workspace). */
+export interface ContractAvailability {
+  space: { id: string; name: string; color: string; icon: string };
+  openCycles: OpenCycle[];
+  days: Array<{ date: string; open: Array<{ start: string; end: string }>; free: Array<{ start: string; end: string }> }>;
+  /** mine: reserva deste residente; de outra pessoa vem sem nome. */
+  busy: Array<{ startAt: string; endAt: string; mine: boolean; occurrenceId: string | null; label: string | null }>;
+}
+
 export interface ResidentAccess {
   id: string;
   email: string;

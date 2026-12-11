@@ -1,6 +1,6 @@
 import { DateTime } from 'luxon';
 import { describe, expect, it } from 'vitest';
-import { slotsOf } from './slots';
+import { slotsOf } from '@coxia/ui/lib/slots';
 
 const TZ = 'America/Sao_Paulo';
 const at = (local: string) => DateTime.fromISO(local, { zone: TZ });
