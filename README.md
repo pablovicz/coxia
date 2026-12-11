@@ -1,301 +1,214 @@
-# Coxia
+<p align="center">
+  <img src="assets/logo.png" alt="Coxia" width="120" />
+</p>
 
-> **A inteligência por trás da cena.** Assistente operacional WhatsApp-first para casas culturais.
-> Projeto-piloto: **Coxia · by Casa Kaju**.
+<h1 align="center">Coxia</h1>
 
-Planejamento completo em [docs/PLANO_MVP.md](docs/PLANO_MVP.md) · identidade visual em [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md).
+<p align="center">
+  <strong>A inteligência por trás da cena.</strong><br />
+  Assistente operacional com IA, WhatsApp-first, para casas culturais.<br />
+  Projeto-piloto: <strong>Casa Kaju</strong>.
+</p>
 
-## Estado atual — Etapas 1 a 4
+<p align="center">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white" />
+  <img alt="NestJS" src="https://img.shields.io/badge/NestJS-E0234E?logo=nestjs&logoColor=white" />
+  <img alt="React" src="https://img.shields.io/badge/React_19-20232A?logo=react&logoColor=61DAFB" />
+  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-000000?logo=nextdotjs&logoColor=white" />
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white" />
+  <img alt="Prisma" src="https://img.shields.io/badge/Prisma-2D3748?logo=prisma&logoColor=white" />
+  <img alt="Redis" src="https://img.shields.io/badge/Redis_·_BullMQ-DC382D?logo=redis&logoColor=white" />
+  <img alt="Python" src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" />
+  <img alt="Playwright" src="https://img.shields.io/badge/Playwright-2EAD33?logo=playwright&logoColor=white" />
+  <img alt="Docker" src="https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white" />
+</p>
 
-O que falta é o piloto com a equipe e a instância real da Z-API: roteiro em [docs/PILOTO.md](docs/PILOTO.md).
+![Visão geral do painel: reservas, contas, compromissos e lembretes do dia](apps/web/e2e/__screenshots__/desktop-1440-light/home.png)
 
-### Salas e agenda (pós-Etapa 4)
+> As imagens deste README são as próprias capturas dos testes visuais (Playwright), com dados fictícios.
 
-| Entregue | Onde |
-|---|---|
-| Tela **Salas** (`/salas`): a administração cadastra nome, descrição, fotos (até 8, JPG/PNG/WebP até 5 MB), situação, cor, ícone e horário de funcionamento; a equipe consulta | `apps/web/src/features/rooms/rooms-page.tsx`, `room-form.tsx` |
-| Situação da sala: **disponível** (recebe reservas), **não disponível** e **alugada mensal** (recusam reserva avulsa com o motivo, no painel e no WhatsApp; séries param de gerar datas e retomam ao voltar a disponível; reservas futuras não são canceladas, voltam para a administração decidir) | `packages/domain/src/spaces.ts` (`assertBookable`) |
-| Fotos em bucket privado, servidas pela api a quem está logado; tipo conferido pelos bytes iniciais | `apps/api/src/domain/controllers.ts`, `apps/api/src/storage` |
-| Agenda com visões **semana** (padrão), **mês**, **trimestre**, **semestre** e **ano**; cada sala com cor e ícone próprios, filtro que serve de legenda, uso por sala no período; a visão fica no endereço (`/agenda?visao=mes`) | `apps/web/src/features/rooms/agenda-page.tsx`, `calendar.ts` |
+---
 
-### Contatos e conexão do WhatsApp (pós-Etapa 4)
+## O problema
 
-| Entregue | Onde |
-|---|---|
-| Tela **Contatos** (`/contatos`): quem está nos grupos do WhatsApp da casa, com busca por nome (sem acento) ou trecho do telefone, filtro por grupo, histórico de entrada/saída dos grupos, marca de quem é da equipe, nome e observações dados pela equipe; perfil leitura não vê (telefone é dado pessoal) | `apps/web/src/features/contacts`, `packages/domain/src/contacts.ts` |
-| Contatos entram sozinhos: quem escreve (grupo ou conversa direta), avisos de participante adicionado/removido e a lista completa de participantes da Z-API (`group-metadata`, que traz os nomes) — na primeira mensagem do grupo, a cada aviso de entrada/saída e a cada 6 h (grupos com movimento nos últimos 90 dias); o número da própria Coxia fica de fora | `apps/worker/src/inbound/group-contacts.service.ts` |
-| **Cartão de contato** enviado pela equipe (conversa direta ou grupo) vira contato: cada telefone do cartão (lista `phones` da Z-API ou, sem ela, o vCard), com o nome do cartão sem sobrescrever o nome dado pela equipe. Em conversa direta a Coxia confirma ("📇 Contato salvo: …"); em grupo, fica em silêncio. Cartão de quem não é da equipe é ignorado | `ContactService.saveFromCards`, `contactCardReply`, `extractContacts` no normalizador |
-| WhatsApp desconectado: a página **WhatsApp** (`/whatsapp`) mostra o **QR code** (renovado a cada 15 s, até 3 vezes) e a opção de **código de pareamento** pelo número; fecha sozinha quando a sessão volta e retoma a fila. Só administração; pedidos auditados, sem cache | `apps/web/src/features/settings/whatsapp-connect.tsx`, `GET /whatsapp/qr-code`, `POST /whatsapp/phone-code` |
+Uma casa cultural independente vive de muita coisa acontecendo ao mesmo tempo: salas alugadas por hora para ensaios e oficinas, residentes artísticos com mensalidade, feiras com feirantes, projetos com patrocínio e prazos, contas da casa para pagar. A equipe é pequena e **tudo isso é combinado no WhatsApp**: num áudio de briefing, num "paguei a gráfica, R$ 480", num "dá para reservar a sala grande sexta às 19h?".
 
-| Botão **Desconectar** na página WhatsApp (com confirmação): encerra a sessão na Z-API, pausa a fila na hora e mostra o QR code para conectar de novo | `POST /whatsapp/disconnect` |
+O resultado é informação espalhada em conversas, planilhas e na cabeça das pessoas. Conflito de horário, conta esquecida e tarefa combinada que ninguém registrou.
 
-### Contas e lembretes separados (pós-Etapa 4)
+## A solução
 
-| Entregue | Onde |
-|---|---|
-| **Contas** (`/contas`) só com o financeiro; valor sempre informado (obrigatório na conta fixa, estimado na variável) e edição de contas cadastradas | `apps/web/src/features/reminders/bills-page.tsx` |
-| Conta variável com estimativa: entra no previsto do mês, mas o pagamento pede o valor real e o primeiro pagamento define o valor (não fica "parcial") | `BillingService.registerPayment` |
-| **Lembretes** (`/lembretes`) em tela própria: geral, **ligar** ou **mandar mensagem** para alguém (contato dos Contatos ou nome/telefone digitados), repetição (todo dia, dias úteis, semanal, mensal) e destinatários da equipe; o aviso no WhatsApp traz o telefone (e o link wa.me na mensagem). A equipe também cria lembretes | `apps/web/src/features/reminders/reminder-form.tsx`, `packages/domain/src/reminders.ts` |
-| Cada conta ativa aparece em Lembretes como **automático**: avisos na véspera e no dia do vencimento (e reavisos se atrasar), até ser paga — os mesmos avisos que as contas já disparavam, sem duplicar | `GET /reminders/automatic` |
+A **Coxia** é uma integrante a mais da equipe, dentro do próprio WhatsApp. Ela lê as conversas dos grupos de projeto e as mensagens diretas da administração, **transforma o que foi dito em dados estruturados** (tarefas, decisões, despesas, reservas, pagamentos) e responde quando tem algo relevante a dizer. Para revisar, configurar e consultar há um painel web, e os residentes têm um app próprio.
 
-### Financeiro: entradas e saídas (pós-Etapa 4)
+Princípios que guiaram o projeto:
 
-| Entregue | Onde |
-|---|---|
-| Tela **Financeiro** (`/contas`): resumo do mês com entradas, saídas, saldo previsto e atrasadas; abas **Contas a pagar** e **Entradas** (`?aba=entradas`) | `apps/web/src/features/reminders/bills-page.tsx`, `apps/web/src/features/finance` |
-| **Entradas** previstas e recebidas: de projeto (patrocínio, parcela, bilheteria — com data prevista de pagamento), aluguel avulso de sala ou outra; "Recebi" com valor e data reais (sem receber duas vezes); "atrasada" = prevista com data passada | `packages/domain/src/incomes.ts`, `/incomes` |
-| **Aluguel mensal** das salas: a sala "alugada mensal" tem valor, dia de pagamento e inquilino; a entrada do mês (e do próximo) é gerada sozinha, ajustada quando o valor muda e cancelada se a sala deixa de ser alugada | `IncomeService.generateRentals`, `syncRentalsOfSpace` |
-| Card **Entradas** na página do projeto (previsto × recebido) | `ProjectIncomesCard`, `GET /projects/:id/incomes` |
+- **WhatsApp primeiro.** A operação do dia a dia acontece onde a equipe já está. O painel serve para o que pede tela: revisão, histórico e configuração.
+- **A IA interpreta; o domínio decide.** O modelo de linguagem só *propõe* (uma tarefa, uma despesa, um comando). Regras de negócio explícitas e tipadas decidem o que vale, o que vai para revisão humana e o que é recusado. Uma cotação nunca vira pagamento, e "pago" exige comprovante.
+- **Automação silenciosa.** A Coxia só fala no grupo quando há algo relevante, uma ambiguidade ou um pedido direto.
+- **Tudo auditável.** Cada lançamento guarda a mensagem de origem, o autor, o modelo e a versão do prompt.
+- **Mobile-first.** O painel funciona inteiro no celular, em tema claro e escuro.
 
-### Eventos: feirantes, café e check-in do público (pós-Etapa 4)
+## Como funciona
 
-| Entregue | Onde |
-|---|---|
-| Tela **Eventos** (`/eventos`, por ano): feiras e ocupações com data (um ou mais dias), horários e descrição; a administração cadastra, edita, cancela e exclui (excluir só sem nada recebido); a equipe consulta. No celular, pelo botão no topo de Projetos | `apps/web/src/features/events`, `packages/domain/src/house-events.ts` (`HouseEventService`), `/house-events` |
-| **Feirantes** são contatos (existente ou novo com nome e WhatsApp, que ganha o tipo "Feirantes") e podem estar em vários eventos; cada um tem a **taxa daquele evento**, nome da banca e o que vende. A taxa vira uma **entrada prevista** (`event_vendor_fee`) na data do evento: "Recebi" pela tela do evento ou de entradas; taxa recebida não muda e o feirante não sai; tirar o feirante ou cancelar o evento cancela as taxas previstas | `HouseEventService.addVendor`, `updateVendor`, `removeVendor` |
-| **Café da Caju**: total vendido no evento, lançado como **entrada recebida** (`event_cafe`) no último dia; zero apaga. Taxas e café entram no saldo do Financeiro; entradas de evento só mudam pela tela do evento | `HouseEventService.setCafeSales`, `IncomeService.update` |
-| **Público** informado pela equipe (histórico), ao lado do número de check-ins | `PUT /house-events/:id/audience` |
-| **QR code de check-in** (imprimir, baixar ou copiar o link): abre `casakaju.com/eventos/<código>` sem login, com os feirantes (sem telefone nem valores) e o "Você esteve aqui?": nota de 1 a 5 para o evento, nome e comentário opcionais. Aberto de um dia antes até 7 dias depois do fim; honeypot e limite por IP. A equipe vê a média, a distribuição e os comentários (leitura não vê nomes) | `apps/site/app/eventos/[code]`, `PublicHouseEventsController`, `event-qr-dialog.tsx` |
-
-### Presença da administração (pós-Etapa 4)
-
-| Entregue | Onde |
-|---|---|
-| Tela **Presença** (`/presenca`, só owner e admin; no celular, pelo atalho em Configurações): como um ponto, cada pessoa marca os períodos em que esteve na Kaju (**manhã**, **tarde**, **noite**), hoje ou até 7 dias atrás (dia futuro, não); tocar de novo desmarca; repetir não duplica | `apps/web/src/features/attendance`, `packages/domain/src/attendance.ts` (`AttendanceService`), `PUT /attendance` |
-| Mês com toda a administração: dias e períodos de cada pessoa (totais) e, por dia, quem esteve em cada período | `GET /attendance?month=YYYY-MM` |
-
-### Reservas, residentes e equipe (pós-Etapa 4)
-
-| Entregue | Onde |
-|---|---|
-| Reserva: sala, atividade, **recorrente?** (não: data, horário e duração; sim: dias da semana em botões, horário, duração, repetir até), **responsável obrigatório** (contato ou cadastro na hora, que vira contato) e **valor da hora** (o da sala, editável para desconto pontual; a reserva guarda o valor) | `apps/web/src/features/rooms/booking-form.tsx`, `BookingService.create` |
-| A api também aceita semanal com horário diferente por dia (`weekly.slots`): uma série por horário, no mesmo grupo; cancelar "todos os dias" encerra o grupo | `planWeekly`, `cancelSeries({ wholeGroup })` |
-| Pelo WhatsApp: telefone escrito na mensagem; senão o contato com esse nome; sem nome, quem pediu; sem telefone, a Coxia pergunta | `CommandService.bookingPerson`, `phoneInText` |
-| Contato com reserva recorrente vira **Residente** (selo e filtro em Contatos); **nome e foto do WhatsApp** lidos a cada 15 min (novos primeiro, renovados a cada 3 dias) | `ContactKind`, `MaintenanceService.refreshContactProfiles` |
-| **Equipe** em Configurações (administração): cadastrar com senha inicial, papel, coordena projetos, briefing e **WhatsApp** de cada pessoa (identifica no WhatsApp); cada um edita o próprio telefone em "Sua conta" | `apps/api/src/organization`, `apps/web/src/features/settings/team-panel.tsx` |
-| Telefones digitados no painel ganham o 55 (mesmo formato do WhatsApp), para não duplicar contatos | `normalizeBrPhone` |
-
-### Contas: tipo e categorias (pós-Etapa 4)
-
-| Entregue | Onde |
-|---|---|
-| **Tipo** da conta: **Mensal** (dia de vencimento, valor fixo e **multa por atraso** opcional, somada ao valor sugerido no pagamento e citada no aviso de atraso) ou **Outros** (lançamento pontual numa data, valor fixo ou variável; a ocorrência nasce na hora, mesmo meses à frente) | `BillingService.createBill`, `bills-page.tsx` |
-| **Categorias de gasto** cadastráveis com ícone e cor (iniciais: Casa, Estoque, Manutenção), selo em cada conta e quadro "Por categoria" do mês | `packages/domain/src/expense-categories.ts`, `apps/web/src/features/finance/expense-categories.tsx` |
-| **Parcelas** na conta mensal (opcional): número de parcelas e mês da primeira; gera uma conta por mês até a última ("Parcela 3/10" na lista, no calendário e nos avisos). Reduzir as parcelas cancela as já geradas que sobraram e não foram pagas | `installmentsEnd`, `installmentOf`, `BillingService.updateBill` |
-| **Pagar para** e **Como pagar** (PIX, conta, código de barras…) em qualquer conta: aparecem na lista, no pagamento e no calendário; os avisos do WhatsApp citam para quem pagar e, na véspera e no dia, como pagar | `billLabel`, `planNotifications` |
-| **Financeiro em duas camadas**: `/contas` é a visão unificada do ano (entradas, saídas e saldo mês a mês, mês atual em destaque, próximas contas no topo); cada mês tem página própria `/contas/AAAA-MM`, com navegação entre meses | `apps/web/src/features/finance/finance-overview.tsx`, `GET /finance/overview`, `FinanceService.year` |
-| **Próximas contas**: em aberto nos próximos 10 dias, com as atrasadas primeiro | `GET /bills/upcoming`, `BillingService.upcoming` |
-| No mês: visão **Lista, Mês ou Semana** (calendário das contas pela data de vencimento) e **filtro por categoria** | `apps/web/src/features/finance/bills-views.tsx` |
-| **Detalhe da conta** (clique em qualquer conta): total pago, saldo devedor (inclui parcelas ainda não geradas), parcelas restantes, parcelas atrasadas com mês e valor, configuração, quem cadastrou e quando (pela auditoria), histórico mês a mês; Pagar e Editar | `GET /bills/:id/details`, `BillingService.details` |
-| **Comprovante no pagamento** (foto JPG/PNG/WebP ou PDF, até 10 MB, tipo conferido pelos bytes): pelo modal **Adicionar pagamento** (escolhe a conta em aberto) ou pelo detalhe da conta (**Adicionar comprovante**); sem valor, quita o restante (com multa, se atrasada) e a conta fica paga. Conta já paga sem arquivo: **Anexar comprovante**. O mesmo arquivo não vale para duas contas; o comprovante abre pelo histórico da conta | `POST /bills/occurrences/:id/payments/with-proof`, `GET /bills/payments/:id/proof`, `BillingService.attachProof` |
-| **Excluir conta** (administração), com confirmação que mostra os pagamentos que saem junto: apaga parcelas, pagamentos e comprovantes enviados pelo painel (também do bucket) e cancela os avisos agendados. "Suspender" continua sendo o caminho para guardar o histórico | `DELETE /bills/:id`, `BillingService.deleteBill` |
-| **Meio de pagamento** na conta (Boleto, PIX ou Cartão de crédito), junto de "Como pagar"; aparece na lista, no pagamento, no detalhe, no calendário e no aviso ("Como pagar: PIX · chave…") | `howToPay`, `PaymentMethod` |
-| O antigo campo "categoria" (aluguel, energia…) virou interno: é deduzido do nome e só serve para o WhatsApp entender "paguei a luz" | `inferUtility` |
-
-### Projeto criado pelo painel (pós-Etapa 4)
-
-| Entregue | Onde |
-|---|---|
-| **Novo projeto** (nome obrigatório; objetivo, orçamento e check-in opcionais). O título fica sem o prefixo, mesmo que digitem "PROJETO - XPO"; nome repetido em andamento é recusado | `ProjectService.createFromWeb`, `features/projects/new-project-dialog.tsx` |
-| A Coxia cria o grupo **"PROJETO - Nome"** (prefixo da organização) com ela e **todas as administradoras** com telefone (dona e admins), liga ao projeto e manda as boas-vindas; quem está sem telefone aparece no formulário | `POST /projects`, Z-API `create-group`, `ProjectService.adminPhones`, `linkCreatedGroup` |
-| WhatsApp desconectado (ou falha na Z-API): o projeto é criado e a página dele mostra **"Criar no WhatsApp"** para tentar de novo | `POST /projects/:id/whatsapp-group` |
-| **Documentos do projeto** de três tipos (documento, **croqui**, **comprovante**): PDF, foto ou Word/Excel/PowerPoint até 20 MB, tipo conferido pelos bytes. Anexados na criação, em **Editar projeto** ou no quadro "Documentos" (filtro por tipo, abrir, remover) | `project_documents`, `/projects/:id/documents`, `features/projects/project-documents.tsx` |
-| **Editar projeto**: nome, objetivo, orçamento, data de início, check-in e mais documentos | `EditProjectDialog`, `PATCH /projects/:id` |
-| **Abas em Projetos**: Em andamento, **Aguardando** (data de início no futuro, com "Começa em dd/mm/aaaa") e Encerrados; a aba fica na URL (`?aba=`) | `projects.starts_on`, `projects-page.tsx` |
-| **Excluir projeto** (administração), com confirmação: saem tarefas, decisões, despesas, relatório e documentos (também do bucket); compromissos, lembretes e entradas ficam sem o vínculo. O grupo do WhatsApp continua, mas não vira projeto de novo sozinho | `DELETE /projects/:id`, `whatsapp_groups.activation_blocked_at` |
-
-### Site público casakaju.com e orçamentos (pós-Etapa 4)
-
-| Entregue | Onde |
-|---|---|
-| **Site da Casa Kaju** (`apps/site`, Next.js standalone com ISR: páginas pré-geradas e regeradas a cada 5 min). Home com a marca, serviços, **Nossos espaços**, sócias, cursos e design cênico; página **/orcamento**. SEO: metadados e Open Graph por página, `sitemap.xml` (com as salas), `robots.txt`, dados estruturados (LocalBusiness e Place), canonical, `www` → `casakaju.com`; fontes servidas pelo próprio site; imagens WebP e fotos das salas otimizadas pelo Next (AVIF/WebP no tamanho certo) | `apps/site` |
-| **Salas no site**: cada sala ativa com **"Mostrar no site"** (padrão: sim; no cadastro da sala) aparece em "Nossos espaços" e ganha a página **/espacos/[sala]** com galeria de fotos, descrição, capacidade e o formulário de orçamento daquele espaço. Sem preços, inquilino nem situação interna; sala nova aparece em até 5 min | `GET /public/spaces`, `/public/spaces/:slug`, `/public/spaces/:slug/photos/:id`, `spaces.show_on_site` |
-| **Formulário de orçamento**: nome, e-mail, WhatsApp, segmento, serviços (design cênico, aluguel de espaço, cursos), descrição e prazo. Os círculos de espaços e os cursos abrem o formulário com o serviço já marcado (`?servico=&interesse=`). Validação no site e na api; campo-armadilha para robôs; limite de 5 envios por IP em 10 min; envio repetido em 10 min não duplica | `components/quote-form.tsx`, `POST /public/quote-requests` |
-| Cada pedido vira **orçamento** na Coxia, quem pediu vira **contato** (pelo WhatsApp, sem trocar o nome dado pela equipe) e as **administradoras recebem o aviso no WhatsApp** | `QuoteRequestService.submit`, `quote_requests` |
-| **Orçamentos** no painel: abas Novos, Em conversa, Aprovados, Arquivados; detalhe com contato, espaço (quando veio da página de uma sala), "Responder no WhatsApp", e-mail e anotações | `/orcamentos`, `features/quotes`, `quote_requests.space_id` |
-| **Promover a projeto**: abre o "Novo projeto" com nome e objetivo vindos do orçamento (descrição, cliente, segmento, serviços e prazo); ao criar, o orçamento fica "Aprovado" e ligado ao projeto, que mostra o cartão **Cliente**. "Aprovado" só por esse caminho; excluir o projeto devolve o orçamento para "Em conversa" | `POST /projects` com `quoteRequestId`, `projectDraftFromQuote`, `linkProject` |
-
-### Residentes, contatos e equipe (pós-Etapa 4)
-
-| Entregue | Onde |
-|---|---|
-| Tela **Residentes** (`/residentes`): nome, descrição (para a futura landing page), foto (enviada ou a do WhatsApp), WhatsApp, Instagram, e-mail, contrato (PDF ou foto), status ativo/desabilitado e dia de pagamento; filtro por status | `packages/domain/src/residents.ts`, `apps/web/src/features/residents`, `/residents` |
-| **Situação** calculada pelos pagamentos: atrasado (entrada vencida), atenção (vence em até 5 dias), regular (pagou e nada vencido), pendente (nenhum pagamento) | `residentSituation` |
-| **Detalhe do residente**: locações (cada sala) com a programação (dias, horários, desde/até, valor da hora) das reservas semanais; pagamentos mês a mês; entrada (primeiro mês pago); dias de pagamento (combinado e os de fato); contrato; "Registrar pagamento" | `ResidentService.details` |
-| Pagamentos do residente são as **entradas** ligadas a ele (campo "Residente" no formulário de entrada). Reserva semanal para um contato cria o cadastro de residente; quem já era residente foi migrado | `incomes.contact_id`, `ensureResident` |
-| **Novo contato** à mão (nome, WhatsApp, observações); número já cadastrado avisa | `POST /contacts` |
-| **Foto de avatar** de cada pessoa da equipe (Configurações → Sua conta), no menu e na lista da equipe | `POST/DELETE /organization/me/avatar`, `components/user-avatar.tsx` |
-
-### Calendário (pós-Etapa 4)
-
-| Entregue | Onde |
-|---|---|
-| Tela **Calendário** (`/calendario`): só compromissos e lembretes, visão **semana** ou **mês**; filtros Tudo, Compromissos, **Reuniões**, Lembretes, **Só os meus** (compromissos de que a pessoa participa e lembretes que ela recebe) e **Projeto**. No celular ocupa o lugar de Lembretes na barra inferior | `TeamCalendarPage` com `mode="calendario"` |
-| **Projeto** (busca por nome) em compromissos e lembretes: aparece no calendário e no detalhe, com link para o projeto; projeto de outra organização é recusado | `appointments.project_id`, `reminders.project_id`, `features/projects/project-picker.tsx` |
-
-### Calendário da equipe: compromissos, lembretes e contas (pós-Etapa 4)
-
-| Entregue | Onde |
-|---|---|
-| **Lembretes** (`/lembretes`) virou um calendário próprio, separado da agenda das salas, com as mesmas visões (semana, mês, trimestre, semestre, ano), filtro por tipo (Compromissos, Lembretes, Contas) e "só os meus" | `apps/web/src/features/calendar/team-calendar-page.tsx`, `GET /calendar` |
-| **Compromissos** (reunião, visita, evento, outro): data, início e fim, local, observações; vai **toda a equipe** ou só quem for marcado (pode ser uma pessoa), mais **contatos** e **pessoas de fora** (nome e telefone). Editar e cancelar | `packages/domain/src/appointments.ts`, `appointment-form.tsx`, `/appointments` |
-| Aviso pelo WhatsApp para quem da equipe vai (15 min a 1 dia antes, ou sem aviso; mudou o horário, novo aviso) e seção "Compromissos de hoje" no briefing da manhã. Contatos e pessoas de fora não recebem mensagem automática | `planNotifications` (`appointment_before`), `composeMorningBriefing` |
-| **Lembretes** gerais ("Enviar o dossiê para a XPO") e de ligar/mandar mensagem aparecem no dia e hora; os recorrentes, em cada dia em que disparam | `CalendarService.range` |
-| **Contas** entram sozinhas no dia do vencimento, com valor em aberto e situação | `CalendarService.range` |
-
-Os avisos de participante (`GROUP_PARTICIPANT_*`) ainda não foram confirmados com payload real da Z-API: a sincronização pela lista de participantes cobre o que eles não trouxerem.
-
-As séries semanais são geradas até 182 dias à frente: nas visões de semestre e ano, as datas além disso aparecem quando o job diário as materializa.
-
-### Etapa 4 — estabilização
-
-| Entregue | Onde |
-|---|---|
-| Testes de concorrência com Postgres real; corrigidos: pagamentos simultâneos que se sobrescreviam, conta quitada várias vezes, mesmo comprovante em duas contas, revisões/encerramento duplicados | `packages/domain/test/concurrency.int.test.ts` |
-| Outbox pausa com o WhatsApp desconectado (sem gastar tentativas) e retoma sozinho; quedas e retornos auditados | `apps/worker/src/maintenance` |
-| Toda chamada à IA registrada (sucesso e falha, tokens, latência); mensagens presas em `processing` voltam à fila | `packages/domain/src/ai-tracking.ts` |
-| Página **WhatsApp** (`/whatsapp`, só administração, no menu e com atalho em Configurações): conexão, filas, atraso, envios, IA por operação, reprocessar falhas e dead-letter | `apps/api/src/ops`, `apps/web/src/features/settings` |
-| Retenção diária: apaga texto, payload, transcrição e mídia antigos; guarda comprovantes | `MaintenanceService.applyRetention` |
-| Segurança: papel conferido no banco a cada requisição (revogação imediata), limite de tentativas de login, overrides de dependências vulneráveis | `apps/api/src/auth` |
-| Celular: alvos de toque ≥ 44px verificados por teste, acesso a Configurações/Sair no cabeçalho | `apps/web` |
-
-Auditoria de dependências: `pnpm audit --prod` deixa um alerta aceito, `deepmerge-ts` (só no CLI do Prisma, que lê a configuração do próprio projeto; a correção é uma versão major incompatível). `pip-audit` do serviço de IA: sem alertas.
-
-### Etapa 3 — projetos com IA (grupo do WhatsApp = workspace)
-
-| Entregue | Onde |
-|---|---|
-| Ativação do workspace na primeira mensagem de quem coordena projetos, idempotente pelo ID do grupo (nunca pelo nome); aviso de privacidade e retenção no grupo; renomear o grupo preserva o projeto | `packages/domain/src/projects.ts`, `workspace.ts` |
-| Briefing em áudio (ou "Briefing: …"): transcrição → briefing estruturado → tarefas propostas + confirmação no grupo | `workspace.ts`, `apps/worker` |
-| Eventos extraídos pela IA e aplicados por **política explícita** (`decideEvent`): compromisso vira tarefa, sugestão vai para revisão, cotação nunca é pagamento, `paid` exige comprovante; "terminei X" conclui a tarefa | `projects.ts` |
-| Sem duplicação: fingerprint por mensagem, comprovante único por organização (também contra contas mensais), pagamento casa com a despesa já lançada | `workspace.ts`, migration `etapa3_projects` |
-| Encerramento: só quem coordena, prévia de pendências, "SIM" do mesmo participante, relatório salvo; expira em 30 min | `workspace.ts`, `ProjectService` |
-| Check-in diário opcional no grupo (só com tarefa atrasada/vencendo) e pendências de projeto no briefing matinal | `notifications.ts`, `briefing.ts` |
-| REST de projetos (revisão de tarefas, lançamentos e sugestões; encerramento) e painel com fila de revisão e evidência da mensagem de origem | `apps/api/src/domain`, `apps/web/src/features/projects` |
-
-Cada evento grava mensagem de origem, autor, modelo, versão de prompt/parser e status de revisão; a IA recebe o **estado estruturado** do projeto e as últimas mensagens, nunca o histórico inteiro.
-
-### Etapa 2 — agenda, contas, lembretes e briefing
-
-| Entregue | Onde |
-|---|---|
-| Regras de negócio compartilhadas por api e worker (sem NestJS, testáveis isoladamente) | `packages/domain` |
-| Reservas avulsas e semanais, horário de funcionamento, bloqueios, conflitos relatados por data, alterar/cancelar uma data ou a série | `packages/domain/src/bookings.ts` |
-| Contas mensais: competência sem duplicidade, dia 31 → último dia, pagamento parcial/antecipado, comprovante duplicado, mudança de vencimento/valor, suspensão | `packages/domain/src/bills.ts` |
-| Briefing matinal (texto gerado do estado estruturado), avisos D-1/no dia/atrasada com reaviso configurável, véspera e 1h antes da reserva, lembretes | `briefing.ts`, `notifications.ts` |
-| Comandos de administradoras pelo WhatsApp (texto ou áudio): disponibilidade, reservar, cancelar com confirmação SIM, pagar conta com comprovante, resumo | `packages/domain/src/commands.ts`, `apps/worker` |
-| REST: salas, reservas, disponibilidade, contas, pagamentos, lembretes, visão geral | `apps/api/src/domain` |
-| Painel: agenda das salas, formulário com conflitos, contas do mês, pagamento, cadastro de contas e lembretes | `apps/web/src/features` |
-
-Política anti-spam: quem recebe o briefing matinal vê nele as contas e reservas do dia; avisos avulsos vão só para os demais destinatários. Nada diário sai antes do horário do briefing.
-
-### Etapa 1 — fundação
-
-| Entregue | Onde |
-|---|---|
-| Monorepo pnpm + Turborepo, `uv` para Python | raiz, `apps/ai` |
-| Modelo de dados completo do MVP + migrations com `EXCLUDE USING gist` (reservas sem sobreposição) e CHECKs | `packages/database` |
-| Webhook Z-API: segredo na URL, normalização, deduplicação, persistência, fila | `apps/api/src/whatsapp` |
-| `WhatsappProvider` (Z-API + fake) | `packages/shared/src/whatsapp` |
-| Auth JWT + RBAC (`owner/admin/staff/viewer`), idempotência por `Idempotency-Key`, auditoria | `apps/api` |
-| Worker: mídia → bucket (sha256), roteamento de mensagens, outbox com retries/dead-letter, reconciliação, checagem de conexão | `apps/worker` |
-| Contratos API↔IA (zod ⇄ Pydantic + JSON Schema) e FastAPI com provedor determinístico e OpenAI | `packages/contracts`, `apps/ai` |
-| SPA React com tokens, light/dark/system, navegação mobile/desktop | `apps/web` |
-| Docker Compose (dev com hot reload) e compose de teste isolado | `docker-compose*.yml` |
-| Railway IaC e CI | `.railway/railway.ts`, `.github/workflows/ci.yml` |
-
-Comandos e projetos usam a IA real só com `AI_PROVIDER=openai`; com `fixture` (padrão local) as respostas vêm de `tests/fixtures/ai`. A **Etapa 0** (validação com instância Z-API real) continua pendente: as fixtures em `tests/fixtures/zapi` foram montadas a partir da documentação e estão marcadas em `manifest.json` para substituição por payloads reais.
-
-## Arquitetura
-
-```text
-WhatsApp (Z-API) ──> api (NestJS) ──> PostgreSQL ◀── worker (NestJS/BullMQ) ──> ai (FastAPI) ──> OpenAI
-                        │   ▲                              ▲      │
-web (React SPA) ────────┘   └────────── Redis ─────────────┘      └──> bucket S3 (MinIO local)
+```mermaid
+flowchart LR
+    WA[WhatsApp<br/>grupos e conversas] -->|webhook| API
+    subgraph Backend
+      API[api · NestJS<br/>REST, auth, webhooks] -->|fila| W[worker · NestJS + BullMQ<br/>mensagens, outbox, jobs]
+      W -->|propostas tipadas| AI[ai · FastAPI<br/>transcrição e extração]
+      API --- DB[(PostgreSQL)]
+      W --- DB
+      W --- S3[(Bucket S3<br/>mídia e comprovantes)]
+    end
+    AI --> LLM[OpenAI]
+    W -->|avisos, briefing, respostas| WA
+    WEB[Painel da equipe<br/>React] --> API
+    RES[Workspace do residente<br/>React] --> API
+    SITE[Site público<br/>Next.js] --> API
 ```
 
-- **IA interpreta; domínio decide.** O serviço `ai` não acessa o banco; devolve propostas tipadas que o NestJS valida.
-- **Webhook rápido.** A api só normaliza, deduplica por `(provider, instância, messageId)`, grava e enfileira. Se o enfileiramento falhar, a reconciliação do worker reenvia.
-- **Outbox.** Notificações são gravadas em `notification_deliveries` na mesma transação da mudança; o worker envia com `FOR UPDATE SKIP LOCKED`, backoff exponencial e dead-letter.
+1. **Mensagem chega.** A API recebe o webhook do WhatsApp (Z-API), normaliza, descarta duplicatas, grava e enfileira, tudo em milissegundos.
+2. **Worker processa.** Baixa a mídia (áudio, foto, PDF) para o bucket, roteia a mensagem (comando da administração, conversa de projeto, cartão de contato…) e chama o serviço de IA quando precisa.
+3. **IA propõe.** O serviço FastAPI transcreve áudios e devolve **propostas estruturadas**, validadas por contrato (zod ⇄ Pydantic). Ele não acessa o banco.
+4. **Domínio decide.** O pacote de domínio aplica a política: aceita, manda para revisão ou recusa. Conflitos de horário, saldo de horas e permissões são conferidos aqui.
+5. **Coxia responde.** Notificações saem por um *outbox* transacional, com novas tentativas e *dead-letter*. Nada se perde e nada sai duas vezes.
 
-## Rodando localmente
+## Funcionalidades
 
-Pré-requisitos: Node ≥ 20.17 (o build do `site` pede Node ≥ 22: `pnpm --filter @coxia/site dev` roda o site em http://localhost:3100), pnpm 10, Docker, Python 3.12+ e [uv](https://docs.astral.sh/uv/).
+### Projetos: o grupo do WhatsApp vira workspace
 
-```bash
-cp .env.example .env          # ajuste POSTGRES_PORT se já houver um Postgres na 5432
-pnpm install
+Criar um grupo `PROJETO - Nome` com a Coxia (ou criar o projeto pelo painel, que monta o grupo sozinho) abre um workspace. Um **áudio de briefing** vira entregas, prazos, responsáveis e dúvidas em aberto. As mensagens seguintes viram **tarefas, decisões, cotações e despesas**, cada uma ligada à mensagem de origem e esperando aprovação na fila **"Para revisar"**. O projeto tem orçamento, entradas (patrocínio, bilheteria), documentos e encerramento com relatório.
 
-# Opção A — tudo no Docker, com hot reload (migrations e seed rodam no serviço `migrate`)
-docker compose up --build
-#   web http://localhost:5173 · api http://localhost:3000 · ai http://localhost:8000 · MinIO console http://localhost:9001
+![Projeto com tarefas, fila de revisão das sugestões da IA, briefing extraído do áudio, financeiro e documentos](apps/web/e2e/__screenshots__/desktop-1440-light/project-detail.png)
 
-# Opção B — só infraestrutura no Docker, apps no host
-docker compose up -d postgres redis minio minio-init
-pnpm db:deploy && pnpm db:seed   # com as variáveis do .env exportadas
-pnpm dev
-(cd apps/ai && uv sync && uv run uvicorn coxia_ai.main:app_factory --factory --reload)
-```
+### Agenda de salas sem conflitos
 
-O seed cria a organização Casa Kaju, as três salas, as contas fixas padrão, a instância de WhatsApp e — se `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD` estiverem definidos — a primeira administradora. Horários de funcionamento e dias de vencimento do seed são **placeholders**.
+Reservas avulsas e semanais (com horários diferentes por dia), horário de funcionamento, bloqueios e salas alugadas por mês. O **próprio banco impede sobreposição** (`EXCLUDE USING gist`), mesmo com pedidos simultâneos. Há visões de semana, mês, trimestre, semestre e ano, com uso por sala. Pelo WhatsApp, a administração pergunta a disponibilidade e reserva com uma frase ou um áudio. O responsável recebe o aviso na véspera.
 
-Para simular uma mensagem recebida (provider `fake`, aceita payloads no formato Z-API):
+<table>
+  <tr>
+    <td width="62%"><img src="apps/web/e2e/__screenshots__/desktop-1440-dark/agenda-month.png" alt="Agenda do mês em tema escuro, com cor e ícone por sala e uso no período" /></td>
+    <td><img src="apps/web/e2e/__screenshots__/desktop-1440-light/booking-recurring.png" alt="Formulário de reserva semanal com dias, horário, responsável e valor" /></td>
+  </tr>
+</table>
 
-```bash
-curl -X POST http://localhost:3000/webhooks/zapi/dev-webhook-secret-change-me \
-  -H 'content-type: application/json' -d @tests/fixtures/zapi/text-group-first-message.json
-```
+### Financeiro da casa
 
-## Testes
+Contas mensais e pontuais, com parcelas, multa por atraso, conta variável com estimativa, categorias de gasto e comprovantes (tipo conferido pelos bytes, o mesmo arquivo não vale para duas contas). Entradas previstas e recebidas: aluguel de sala, mensalidades de residentes, patrocínios, taxas de feirantes. Há visão do ano e de cada mês. A Coxia **avisa no WhatsApp** na véspera, no dia e no atraso, e entende "paguei a luz" com a foto do comprovante.
 
-| Comando | O que roda |
+![Financeiro: próximas contas, resumo do mês e visão anual de entradas, saídas e saldo](apps/web/e2e/__screenshots__/desktop-1440-light/finance-overview.png)
+
+### Residentes e contratos de horas
+
+Artistas e coletivos residentes têm **contrato de horas por mês** numa sala, com mensalidade gerada automaticamente no Financeiro. Eles acessam um **workspace próprio**, onde veem o saldo de horas, reservam a sala dentro do saldo, fazem **check-in pelo QR code** da sala, recebem o convite `.ics` por e-mail e acompanham os pagamentos. A equipe acompanha a situação (regular, atenção, atrasado), ajusta o saldo e registra horas usadas sem reserva.
+
+![Detalhe do residente com contratos, programação das salas, pagamentos e acesso ao workspace](apps/web/e2e/__screenshots__/desktop-1440-light/resident-detail.png)
+
+### Eventos, público e site
+
+Feiras e ocupações com feirantes (cada um com a taxa daquele evento, que vira entrada prevista), vendas do café e **QR code de check-in do público**: quem escaneia confirma presença e avalia o evento, sem login. O **site público** (Next.js com ISR e SEO) mostra as salas, gerado a partir do cadastro, e recebe **pedidos de orçamento**. Cada pedido vira contato, avisa a administração no WhatsApp e pode ser promovido a projeto com um clique.
+
+![Evento com feirantes e taxas, café, público, check-ins e avaliações](apps/web/e2e/__screenshots__/desktop-1440-light/event-detail.png)
+
+### Equipe, lembretes e briefing da manhã
+
+Calendário da equipe com compromissos, reuniões e lembretes ("ligar para a Carla da iluminação"), com aviso no WhatsApp para quem participa. Toda manhã, quem está na lista recebe um **briefing** com as reservas, contas, compromissos e pendências de projeto do dia. Há também controle de presença da administração e perfis de acesso (dona, admin, equipe, leitura).
+
+### Operação observável
+
+Uma página de integração mostra a conexão do WhatsApp (com QR code para reconectar), mensagens com falha (reprocessar é seguro, nada é lançado duas vezes), envios que esgotaram as tentativas e **custo e latência da IA por operação**. A retenção apaga conteúdo antigo de mensagens e guarda os comprovantes.
+
+![Página de integração: conexão, falhas, envios e uso da IA nas últimas 24 horas](apps/web/e2e/__screenshots__/desktop-1440-light/whatsapp.png)
+
+### No celular
+
+<table>
+  <tr>
+    <td align="center"><img src="apps/web/e2e/__screenshots__/mobile-390-light/projects.png" alt="Projetos no celular" width="240" /></td>
+    <td align="center"><img src="apps/web/e2e/__screenshots__/mobile-390-dark/agenda-conflict.png" alt="Reserva com conflito de horário no celular, tema escuro" width="240" /></td>
+    <td align="center"><img src="apps/web/e2e/__screenshots__/mobile-390-light/bill-details.png" alt="Detalhe de conta parcelada no celular" width="240" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Projetos em andamento</sub></td>
+    <td align="center"><sub>Conflito explicado antes de reservar</sub></td>
+    <td align="center"><sub>Conta parcelada com parcela atrasada</sub></td>
+  </tr>
+</table>
+
+## Stack
+
+| Camada | Tecnologias |
 |---|---|
-| `pnpm test` | unitários + golden (normalizador Z-API, regras de data, contratos, roteamento, web) |
-| `pnpm test:integration` | sobe `docker-compose.test.yml` (tmpfs, portas 55432/56379/59000), aplica migrations e roda as suítes de integração de database, api e worker |
-| `pnpm test:ai` | pytest do FastAPI (contratos espelhados do zod, autenticação, fixtures determinísticas) |
-| `pnpm test:visual` | Playwright no container Linux oficial: 390/1440px × light/dark, estados vazio/carregando/erro, interação por teclado |
+| **Backend** | Node.js, **NestJS 11**, TypeScript, **Prisma** + **PostgreSQL**, **Redis/BullMQ** (filas e jobs), zod |
+| **Regras de negócio** | pacote `domain` em TypeScript puro, sem framework, compartilhado por API e worker e testável isoladamente; Luxon para fusos e recorrências |
+| **IA** | **Python, FastAPI**, Pydantic, OpenAI (transcrição e extração estruturada), contratos espelhados do zod via JSON Schema, provedor determinístico para testes |
+| **Frontend** | **React 19**, Vite, **Tailwind CSS v4**, TanStack Query, design system próprio com tokens claro/escuro, PWA |
+| **Site público** | **Next.js** (standalone + ISR), SEO com Open Graph, sitemap e dados estruturados |
+| **Integrações** | WhatsApp via Z-API, armazenamento S3 (MinIO em dev), e-mail com convite `.ics` |
+| **Qualidade** | Vitest, **Playwright** (regressão visual em 2 tamanhos × 2 temas), pytest, Ruff, testes de integração com Postgres/Redis/MinIO reais |
+| **Infra** | Monorepo **pnpm + Turborepo**, `uv` (Python), Docker Compose (dev e teste), **GitHub Actions**, Railway (infra como código) |
 
-### Golden tests
+## Destaques de engenharia
 
-- Entradas em `tests/fixtures/`, saídas aprovadas em `tests/golden/` e `apps/web/e2e/__screenshots__/`.
-- **Mudança de golden exige revisão**: os testes nunca regravam sozinhos. Para aprovar uma mudança intencional:
-  - normalizador: `UPDATE_GOLDEN=1 pnpm --filter @coxia/shared test`
-  - domínio (briefing, mensagens de projeto, política de eventos): `UPDATE_GOLDEN=1 pnpm --filter @coxia/domain test`
-  - visual: `pnpm --filter @coxia/web test:visual:docker:update` (sempre no container, nunca no host)
-  - e revise o diff no PR.
-- Contratos API↔IA: depois de alterar `packages/contracts`, rode `pnpm contracts:export`; o CI falha se `packages/contracts/schemas` estiver desatualizado, e o pytest compara os campos obrigatórios com os modelos Pydantic.
-- A IA real (OpenAI) não roda no CI; os testes usam `AI_PROVIDER=fixture` com respostas de `tests/fixtures/ai`.
+- **Consistência garantida pelo banco.** Reservas sem sobreposição com `EXCLUDE USING gist`, `CHECK`s nas regras críticas e testes de concorrência com Postgres real: pagamentos simultâneos, conta quitada duas vezes, mesmo comprovante em duas contas.
+- **Idempotência ponta a ponta.** O webhook deduplica por mensagem, a API aceita `Idempotency-Key`, os jobs podem rodar quantas vezes for (concessões de horas, mensalidades, séries) e uma mensagem reenviada não gera tarefa nem despesa duplicada.
+- **Outbox transacional.** A notificação é gravada na mesma transação da mudança e enviada com `FOR UPDATE SKIP LOCKED`, backoff exponencial e *dead-letter*. Com o WhatsApp desconectado, a fila pausa sem gastar tentativas e retoma sozinha.
+- **IA com guarda-corpos.** A IA recebe o estado estruturado do projeto, nunca o histórico inteiro. Ela devolve propostas tipadas e uma política explícita decide cada evento. Toda chamada é registrada com tokens, latência e falhas.
+- **Contratos entre linguagens.** Os schemas zod viram JSON Schema, e o pytest confere que os modelos Pydantic batem. O CI falha se os contratos exportados estiverem desatualizados.
+- **Testes golden.** Saídas aprovadas para o normalizador do WhatsApp, o briefing, as mensagens de projeto e as telas, que nunca se regravam sozinhas. Toda mudança passa por revisão do diff.
+- **Segurança e privacidade.** JWT com papel conferido no banco a cada requisição (revogação imediata), limite de tentativas de login, arquivos em bucket privado com tipo conferido pelos bytes, retenção de dados configurável e log sem dados pessoais.
+- **Datas difíceis, resolvidas uma vez.** Fusos, vencimento no dia 31 caindo no último dia do mês, ciclos de cobrança, recorrências e horário de funcionamento ficam em funções puras com testes dedicados.
 
-## Deploy (Railway)
+## Qualidade em números
 
-Infraestrutura declarada em [.railway/railway.ts](.railway/railway.ts): `api`, `worker`, `ai`, `web` (painel, coxia.casakaju.com), `site` (público, casakaju.com), PostgreSQL, Redis e bucket.
-
-O `site` é gerado no build com `NEXT_PUBLIC_API_URL` (a api); a api precisa ter `https://casakaju.com` e `https://www.casakaju.com` em `CORS_ORIGINS`. Com mais de uma organização, defina `SITE_ORGANIZATION_SLUG` na api (qual recebe os orçamentos).
-
-1. Crie as variáveis compartilhadas do ambiente: `AI_SERVICE_TOKEN`, `ZAPI_INSTANCE_ID`, `ZAPI_INSTANCE_TOKEN`, `ZAPI_CLIENT_TOKEN`, `ZAPI_WEBHOOK_SECRET`; e os segredos por serviço `JWT_SECRET` (api) e `OPENAI_API_KEY` (ai).
-2. Confirme `BUCKET_REGION` no arquivo.
-3. `railway config plan` → revisar → `railway config apply`.
-4. Configure o callback "ao receber" da Z-API para `https://<domínio da api>/webhooks/zapi/<ZAPI_WEBHOOK_SECRET>`.
-
-Itens marcados "A CONFIRMAR" no topo do arquivo dependem da saída do primeiro `plan`.
+| | |
+|---|---|
+| Testes automatizados | **550+** (unitários, integração, golden e visuais) + pytest do serviço de IA |
+| Modelo de dados | 55 tabelas, 40 migrations versionadas |
+| Regressão visual | 55 telas × celular/desktop × claro/escuro (220 capturas), incluindo estados vazio, carregando e erro |
+| CI (GitHub Actions) | build, typecheck, unitários, integração com serviços reais, lint/pytest do Python, Playwright e *smoke test* do Docker Compose completo |
 
 ## Estrutura
 
 ```text
 apps/
-  api/        NestJS — REST, webhooks, auth/RBAC, idempotência, auditoria
-  worker/     NestJS — BullMQ: mensagens recebidas, outbox, reconciliação, conexão
-  ai/         FastAPI — transcrição, extração estruturada, interpretação de comandos
-  web/        React + Vite + Tailwind v4 (tokens do design system) — painel da equipe
-  site/       Next.js (standalone + ISR) — site público casakaju.com, páginas das salas e orçamento
+  api/        NestJS: REST, webhooks, auth/RBAC, idempotência, auditoria
+  worker/     NestJS + BullMQ: mensagens recebidas, outbox, jobs, reconciliação
+  ai/         FastAPI: transcrição, extração estruturada, interpretação de comandos
+  web/        React: painel da equipe
+  resident/   React: workspace do residente
+  site/       Next.js: site público, páginas das salas e orçamento
 packages/
-  config/     validação de variáveis de ambiente (zod)
-  contracts/  schemas compartilhados (InboundMessage, contratos API↔IA, filas) + JSON Schema
-  database/   Prisma schema, migrations, seed, outbox
-  domain/     regras de negócio: salas, reservas, contas, lembretes, briefing, avisos, comandos
-  shared/     regras de tempo, normalizador e provedores de WhatsApp, cliente da IA
-tests/
-  fixtures/   payloads Z-API, exemplos de contrato, respostas determinísticas de IA
-  golden/     saídas aprovadas
-scripts/      execução de testes de integração e visuais
+  domain/     regras de negócio (reservas, contas, projetos, contratos, briefing…)
+  database/   schema Prisma, migrations e seed
+  contracts/  schemas compartilhados API ↔ IA ↔ filas
+  shared/     tempo, normalizador e provedores de WhatsApp
+  ui/         componentes e tokens do design system
 ```
+
+## Rodando localmente
+
+Pré-requisitos: Node ≥ 20.17, pnpm 10, Docker, Python 3.12+ e [uv](https://docs.astral.sh/uv/).
+
+```bash
+cp .env.example .env
+pnpm install
+docker compose up --build
+# painel http://localhost:5173 · api http://localhost:3000 · ai http://localhost:8000
+```
+
+Sem chave da OpenAI, a IA responde a partir de fixtures determinísticas (`AI_PROVIDER=fixture`), e o WhatsApp tem um provedor *fake* que aceita payloads no formato da Z-API.
+
+| Comando | O que roda |
+|---|---|
+| `pnpm test` | unitários e golden |
+| `pnpm test:integration` | integração com Postgres, Redis e MinIO em containers isolados |
+| `pnpm test:visual` | Playwright no container oficial (celular/desktop × claro/escuro) |
+| `pnpm test:ai` | pytest do serviço de IA |
+
+## Documentação
+
+- [Desenvolvimento](docs/DESENVOLVIMENTO.md): arquitetura, ambiente local, testes golden e deploy
+- [Entregas por etapa](docs/ENTREGAS.md): histórico detalhado do que foi entregue e onde está no código
+- [Plano do MVP](docs/PLANO_MVP.md): visão de produto, escopo e decisões
+- [Design system](docs/DESIGN_SYSTEM.md): identidade visual, tokens e componentes
+- [Roteiro do piloto](docs/PILOTO.md)
