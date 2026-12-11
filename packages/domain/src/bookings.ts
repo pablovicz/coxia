@@ -43,6 +43,17 @@ import { assertBookable } from './spaces';
 /** Quanto à frente as ocorrências de séries sem fim ficam materializadas. */
 export const SERIES_HORIZON_DAYS = 182;
 
+/**
+ * Até onde materializar uma série nova: o horizonte conta a partir de hoje ou, se a série só
+ * começa no futuro (ex.: criada em dezembro para começar em janeiro), a partir do início dela.
+ * O job diário segue estendendo quando hoje + horizonte passar desse ponto.
+ */
+function seriesHorizon(startsOn: IsoDate, until: IsoDate | null, tz: string, now: Date): IsoDate {
+  const today = localDateOf(now, tz);
+  const limit = addDays(startsOn > today ? startsOn : today, SERIES_HORIZON_DAYS);
+  return until && until < limit ? until : limit;
+}
+
 export type ConflictReason = 'overlap' | 'blocked' | 'outside_hours';
 
 export interface Conflict {
@@ -353,8 +364,7 @@ export class BookingService {
       throw new DomainError('validation', `Recorrência inválida: ${(e as Error).message}`);
     }
     const until = input.recurrence.until ?? rule.until;
-    const horizonLimit = addDays(localDateOf(now, tz), SERIES_HORIZON_DAYS);
-    const horizon = until && until < horizonLimit ? until : horizonLimit;
+    const horizon = seriesHorizon(startsOn, until, tz, now);
     const localStart = hhmm(input.startAt, tz);
     const localEnd = hhmm(input.endAt, tz);
     const intervals = expandDates({ ...rule, until }, startsOn, startsOn, horizon).map((date) => ({
@@ -380,8 +390,7 @@ export class BookingService {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(weekly.startsOn)) throw new DomainError('validation', 'Informe a data de início');
     const until = weekly.until ?? null;
     if (until && until < weekly.startsOn) throw new DomainError('validation', 'A data final deve ser depois do início');
-    const horizonLimit = addDays(localDateOf(now, tz), SERIES_HORIZON_DAYS);
-    const horizon = until && until < horizonLimit ? until : horizonLimit;
+    const horizon = seriesHorizon(weekly.startsOn, until, tz, now);
 
     const groups = new Map<string, number[]>();
     for (const slot of weekly.slots) {

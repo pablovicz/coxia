@@ -40,9 +40,27 @@ function addMinutes(hhmm: string, minutes: number): string | null {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }
 
+/** Primeira data, a partir de `from` (inclusive), que cai num dos dias da semana marcados. */
+function firstWeekdayOnOrAfter(from: string, weekdays: number[]): string | null {
+  if (!weekdays.length) return null;
+  const start = DateTime.fromISO(from);
+  for (let i = 0; i < 7; i++) {
+    const d = start.plus({ days: i });
+    if (weekdays.includes(d.weekday)) return d.toISODate();
+  }
+  return null;
+}
+
+/** "segunda, 04/01/2027". */
+const firstOccurrenceLabel = (iso: string) => {
+  const d = DateTime.fromISO(iso);
+  return `${WEEKDAYS[d.weekday - 1]!.long}, ${d.toFormat('dd/LL/yyyy')}`;
+};
+
 /**
  * Nova reserva: sala, atividade, uma vez (data, horário, duração) ou recorrente (dias da semana,
- * horário, duração, até quando), quem vai usar a sala (contato ou cadastro na hora) e o valor da hora.
+ * horário, duração, a partir de quando, até quando), quem vai usar a sala (contato ou cadastro na
+ * hora) e o valor da hora. A série pode começar no futuro (ex.: criada hoje, começa em janeiro).
  */
 export function BookingForm({
   open,
@@ -65,6 +83,7 @@ export function BookingForm({
   const [recurring, setRecurring] = useState(false);
   const [date, setDate] = useState(firstDate);
   const [days, setDays] = useState<number[]>([DateTime.fromISO(firstDate).weekday]);
+  const [startsOn, setStartsOn] = useState(firstDate);
   const [start, setStart] = useState('14:00');
   const [duration, setDuration] = useState(120);
   // Opcional: horário e duração próprios para cada dia marcado (senão, todos usam os de cima).
@@ -89,6 +108,13 @@ export function BookingForm({
     setRate(s?.hourlyRateCents != null ? centsToInput(s.hourlyRateCents) : '');
     setPeriodRate(s?.periodRateCents != null ? centsToInput(s.periodRateCents) : '');
   }
+
+  // Mudar o início leva junto o dia da semana sugerido, enquanto for só ele marcado.
+  function pickStartsOn(value: string) {
+    if (value && days.length === 1 && days[0] === DateTime.fromISO(startsOn).weekday) setDays([DateTime.fromISO(value).weekday]);
+    setStartsOn(value);
+  }
+  const firstOccurrence = startsOn ? firstWeekdayOnOrAfter(startsOn, days) : null;
 
   const end = addMinutes(start, duration);
   const sortedDays = [...days].sort((a, b) => a - b);
@@ -115,7 +141,7 @@ export function BookingForm({
         '/bookings',
         'POST',
         recurring
-          ? { ...common, weekly: { startsOn: firstDate, until: until || null, slots: daySlots.map((d) => ({ weekday: d.weekday, start: d.start, end: d.end })) } }
+          ? { ...common, weekly: { startsOn, until: until || null, slots: daySlots.map((d) => ({ weekday: d.weekday, start: d.start, end: d.end })) } }
           : { ...common, startAt: toZonedIso(date, start, timezone), endAt: toZonedIso(date, end!, timezone) },
       );
     },
@@ -149,7 +175,8 @@ export function BookingForm({
       return setError('A reserva precisa terminar no mesmo dia: diminua a duração ou comece mais cedo.');
     }
     if (recurring && days.length === 0) return setError('Marque pelo menos um dia da semana.');
-    if (recurring && until && until < firstDate) return setError('"Repetir até" precisa ser depois de hoje.');
+    if (recurring && (!startsOn || startsOn < today)) return setError('"Começa em" precisa ser hoje ou depois.');
+    if (recurring && until && until < startsOn) return setError('"Repetir até" precisa ser depois do início.');
     if (!contact && (!personName.trim() || personPhone.replace(/\D/g, '').length < 10)) {
       return setError('Informe o responsável: escolha um contato ou cadastre nome e telefone (com DDD).');
     }
@@ -407,9 +434,19 @@ export function BookingForm({
             </fieldset>
           ) : null}
           {recurring ? (
-            <Field label="Repetir até (opcional)" hint={`A partir de ${DateTime.fromISO(firstDate).toFormat('dd/LL')}. Sem data, a série segue renovando.`} className="sm:col-span-2">
-              {(id, describedBy) => <Input id={id} type="date" value={until} min={firstDate} aria-describedby={describedBy} onChange={(e) => setUntil(e.target.value)} />}
-            </Field>
+            <>
+              <Field
+                label="Começa em"
+                hint={firstOccurrence ? `1ª data: ${firstOccurrenceLabel(firstOccurrence)}` : 'Escolha a data de início'}
+              >
+                {(id, describedBy) => (
+                  <Input id={id} type="date" value={startsOn} min={today} aria-describedby={describedBy} onChange={(e) => pickStartsOn(e.target.value)} required />
+                )}
+              </Field>
+              <Field label="Repetir até (opcional)" hint="Sem data, a série segue renovando.">
+                {(id, describedBy) => <Input id={id} type="date" value={until} min={startsOn || today} aria-describedby={describedBy} onChange={(e) => setUntil(e.target.value)} />}
+              </Field>
+            </>
           ) : null}
           <ReminderOption className="sm:col-span-2 lg:hidden" checked={notifyHour} onChange={setNotifyHour} />
         </div>
