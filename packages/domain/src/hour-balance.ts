@@ -1,4 +1,4 @@
-import { addDays, cycleBounds, cycleForDate, type IsoDate, localDateOf } from '@coxia/shared';
+import { addDays, cycleBounds, cycleForDate, type IsoDate, localDateOf, localDayBoundsUtc } from '@coxia/shared';
 
 /**
  * Saldo de horas de um contrato de residente — derivado, nunca guardado.
@@ -9,13 +9,17 @@ import { addDays, cycleBounds, cycleForDate, type IsoDate, localDateOf } from '@
  * - Uma reserva consome horas do ciclo em que começa, desde o momento em que é feita
  *   (reservar compromete; cancelar devolve).
  * - O débito é sempre a duração total da reserva: check-in atrasado ou falta não mudam o valor.
+ * - A equipe pode registrar horas consumidas sem reserva (kind usage): contam como usadas.
  */
 
 export interface BalanceGrant {
   cycle: string;
-  kind: 'monthly' | 'adjustment';
+  /** usage: horas consumidas registradas pela equipe (minutes positivo = quanto foi usado). */
+  kind: 'monthly' | 'adjustment' | 'usage';
   minutes: number;
   note?: string | null;
+  /** Só em usage: dia local do uso. */
+  usedOn?: IsoDate | null;
   createdAt: Date;
 }
 
@@ -51,14 +55,14 @@ export interface CycleBalance {
   adjustedMinutes: number;
   /** Reservas que ainda não aconteceram (comprometidas). */
   reservedMinutes: number;
-  /** Check-in feito ou horário já passado (falta também consome). */
+  /** Check-in feito ou horário já passado (falta também consome), mais as horas consumidas registradas pela equipe. */
   usedMinutes: number;
   availableMinutes: number;
 }
 
 export interface LedgerEntry {
   at: Date;
-  kind: 'monthly' | 'adjustment' | 'booking';
+  kind: 'monthly' | 'adjustment' | 'usage' | 'booking';
   minutes: number;
   note?: string | null;
   occurrenceId?: string;
@@ -87,7 +91,7 @@ export function cycleBalance(
   const granted = mine.filter((g) => g.kind === 'monthly').reduce((s, g) => s + g.minutes, 0);
   const adjusted = mine.filter((g) => g.kind === 'adjustment').reduce((s, g) => s + g.minutes, 0);
   let reserved = 0;
-  let used = 0;
+  let used = mine.filter((g) => g.kind === 'usage').reduce((s, g) => s + g.minutes, 0);
   for (const o of occurrences) {
     if (o.status === 'cancelled' || cycleKeyOfInstant(o.startAt, terms) !== cycle) continue;
     const a = attendanceOf(o, now);
@@ -107,12 +111,16 @@ export function cycleBalance(
   };
 }
 
-/** Extrato do ciclo: concessão, ajustes e reservas (negativas), em ordem. */
+/** Extrato do ciclo: concessão, ajustes, horas consumidas e reservas (negativas), em ordem. */
 export function cycleLedger(cycle: string, grants: BalanceGrant[], occurrences: BalanceOccurrence[], terms: BalanceTerms, now: Date): LedgerEntry[] {
   const entries: LedgerEntry[] = [
     ...grants
       .filter((g) => g.cycle === cycle)
-      .map((g) => ({ at: g.createdAt, kind: g.kind, minutes: g.minutes, note: g.note ?? null })),
+      .map((g) =>
+        g.kind === 'usage'
+          ? { at: g.usedOn ? localDayBoundsUtc(g.usedOn, terms.timezone).start : g.createdAt, kind: g.kind, minutes: -g.minutes, note: g.note ?? null }
+          : { at: g.createdAt, kind: g.kind, minutes: g.minutes, note: g.note ?? null },
+      ),
     ...occurrences
       .filter((o) => o.status !== 'cancelled' && cycleKeyOfInstant(o.startAt, terms) === cycle)
       .map((o) => ({ at: o.startAt, kind: 'booking' as const, minutes: -durationMinutes(o), occurrenceId: o.id, attendance: attendanceOf(o, now) })),

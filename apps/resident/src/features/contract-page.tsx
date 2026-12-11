@@ -16,6 +16,7 @@ import { useCheckInEnabled, useTimezone } from '@/providers/auth';
 function ledgerLabel(e: LedgerEntry, checkIn: boolean) {
   if (e.kind === 'monthly') return 'Horas do mês';
   if (e.kind === 'adjustment') return e.note ? `Ajuste da equipe — ${e.note}` : 'Ajuste da equipe';
+  if (e.kind === 'usage') return e.note ? `Uso registrado pela equipe — ${e.note}` : 'Uso registrado pela equipe';
   if (!checkIn) return e.attendance === 'checked_in' || e.attendance === 'no_show' ? 'Reserva realizada' : 'Reserva';
   const a = { upcoming: 'Reserva', in_progress: 'Reserva (agora)', checked_in: 'Reserva · check-in feito', no_show: 'Reserva · sem check-in' } as const;
   return a[e.attendance ?? 'upcoming'];

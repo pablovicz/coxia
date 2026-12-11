@@ -115,14 +115,15 @@ export class ResidentContractService {
 
   /** Concessões e reservas do contrato (base do saldo). */
   async ledgerData(db: Tx, contractId: string): Promise<{ grants: BalanceGrant[]; occurrences: BalanceOccurrence[] }> {
-    const [grants, occurrences] = await Promise.all([
-      db.hourGrant.findMany({ where: { contractId }, select: { cycle: true, kind: true, minutes: true, note: true, createdAt: true }, orderBy: { createdAt: 'asc' } }),
+    const [rows, occurrences] = await Promise.all([
+      db.hourGrant.findMany({ where: { contractId }, select: { cycle: true, kind: true, minutes: true, note: true, usedOn: true, createdAt: true }, orderBy: { createdAt: 'asc' } }),
       db.bookingOccurrence.findMany({
         where: { booking: { contractId }, status: { not: 'cancelled' } },
         select: { id: true, startAt: true, endAt: true, status: true, checkedInAt: true },
         orderBy: { startAt: 'asc' },
       }),
     ]);
+    const grants = rows.map((g) => ({ ...g, usedOn: g.usedOn ? toIsoDate(g.usedOn) : null }));
     return { grants, occurrences };
   }
 
@@ -256,6 +257,41 @@ export class ResidentContractService {
     const grant = await this.db.$transaction(async (tx) => {
       const g = await tx.hourGrant.create({ data: { contractId: id, cycle, kind: 'adjustment', minutes: input.minutes, note, actorUserId: actor.userId ?? null } });
       await audit(tx, organizationId, actor, 'contract.adjust_hours', 'resident_contract', id, { after: { cycle, minutes: input.minutes, note } });
+      return g;
+    });
+    emit(this.events, { organizationId, type: 'hours.changed', contractId: id, residentId: contract.residentId });
+    return grant;
+  }
+
+  /**
+   * Horas consumidas pelo residente, registradas pela equipe (ex.: usou a sala sem reservar).
+   * Contam como usadas no mês em que caem; só no mês atual, até hoje e dentro da vigência.
+   * Pode deixar o saldo negativo: é o registro do que aconteceu.
+   */
+  async recordUsage(organizationId: string, id: string, input: { minutes: number; usedOn: IsoDate; note?: string | null }, actor: Actor, now = new Date()) {
+    const org = await getOrganization(this.db, organizationId);
+    const contract = await this.get(organizationId, id);
+    if (!Number.isInteger(input.minutes) || input.minutes <= 0 || input.minutes % 30 !== 0) {
+      throw new DomainError('validation', 'Horas consumidas em blocos de 30 minutos');
+    }
+    if (!ISO_DATE.test(input.usedOn)) throw new DomainError('validation', 'Data de uso inválida');
+    const today = localDateOf(now, org.timezone);
+    const current = cycleForDate(today, contract.cycleDay);
+    const terms = contractTerms(contract);
+    if (input.usedOn > today) throw new DomainError('validation', 'A data de uso não pode ser no futuro', { code: 'usage_in_future' });
+    if (input.usedOn < current.startsOn) {
+      throw new DomainError('validation', 'Só dá para registrar horas consumidas no mês atual do contrato', { code: 'usage_outside_cycle' });
+    }
+    if (input.usedOn < terms.startsOn || (terms.endsOn && input.usedOn > terms.endsOn)) {
+      throw new DomainError('validation', 'A data de uso está fora da vigência do contrato', { code: 'usage_outside_contract' });
+    }
+    const note = input.note?.trim() || null;
+    const cycle = current.key;
+    const grant = await this.db.$transaction(async (tx) => {
+      const g = await tx.hourGrant.create({
+        data: { contractId: id, cycle, kind: 'usage', minutes: input.minutes, usedOn: fromIsoDate(input.usedOn), note, actorUserId: actor.userId ?? null },
+      });
+      await audit(tx, organizationId, actor, 'contract.record_usage', 'resident_contract', id, { after: { cycle, minutes: input.minutes, usedOn: input.usedOn, note } });
       return g;
     });
     emit(this.events, { organizationId, type: 'hours.changed', contractId: id, residentId: contract.residentId });

@@ -248,9 +248,71 @@ function AdjustDialog({ contract, onClose }: { contract: ResidentContract; onClo
   );
 }
 
+/** Horas que o residente usou sem reserva: entram como usadas no mês atual. */
+function UsageDialog({ contract, tz, onClose }: { contract: ResidentContract; tz: string; onClose: () => void }) {
+  const qc = useQueryClient();
+  const today = todayIn(tz);
+  const cycleStart = contract.balance?.current.startsOn ?? today;
+  const minDate = contract.startsOn.slice(0, 10) > cycleStart ? contract.startsOn.slice(0, 10) : cycleStart;
+  const maxDate = contract.endsOn && contract.endsOn.slice(0, 10) < today ? contract.endsOn.slice(0, 10) : today;
+  const [usedOn, setUsedOn] = useState(maxDate);
+  const [hours, setHours] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const record = useMutation({
+    mutationFn: () => {
+      const minutes = parseHours(hours);
+      if (!minutes) throw new Error('Horas em blocos de 30 min (ex.: 2 ou 1:30)');
+      if (!usedOn) throw new Error('Informe o dia do uso');
+      return apiSend(`/contracts/${contract.id}/usages`, 'POST', { minutes, usedOn, note: note.trim() || null });
+    },
+    onSuccess: () => {
+      toast.success('Horas consumidas registradas.');
+      void qc.invalidateQueries({ queryKey: ['contracts', contract.residentId] });
+      void qc.invalidateQueries({ queryKey: ['contract', contract.id] });
+      onClose();
+    },
+    onError: (err) => setError(err instanceof Error ? err.message : 'Não foi possível registrar.'),
+  });
+  return (
+    <Dialog
+      open
+      onOpenChange={(v) => !v && onClose()}
+      title="Registrar horas consumidas"
+      description={`${contract.space.name} · horas que o residente usou sem reserva. Descontam do saldo do mês atual.`}
+      footer={
+        <div className="flex w-full justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button loading={record.isPending} onClick={() => (setError(null), record.mutate())}>
+            Registrar
+          </Button>
+        </div>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Dia do uso">{(id) => <Input id={id} type="date" value={usedOn} min={minDate} max={maxDate} onChange={(e) => setUsedOn(e.target.value)} />}</Field>
+        <Field label="Horas" hint="Blocos de 30 min: 2, 1:30…">
+          {(id, d) => <Input id={id} value={hours} onChange={(e) => setHours(e.target.value)} inputMode="decimal" placeholder="2" aria-describedby={d} />}
+        </Field>
+        <Field label="Observação (opcional)" className="sm:col-span-2" hint="Aparece no extrato do residente">
+          {(id, d) => <Input id={id} value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} aria-describedby={d} placeholder="Ex.: usou a sala sem reservar" />}
+        </Field>
+        {error ? (
+          <p role="alert" className="text-sm text-destructive sm:col-span-2">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
 function ledgerLabel(e: LedgerEntry, checkIn: boolean) {
   if (e.kind === 'monthly') return 'Horas do mês';
   if (e.kind === 'adjustment') return `Ajuste${e.note ? ` — ${e.note}` : ''}`;
+  if (e.kind === 'usage') return `Horas consumidas${e.note ? ` — ${e.note}` : ''}`;
   // Sem check-in, a reserva é debitada no horário: só "agendada" ou "realizada".
   if (!checkIn) return e.attendance === 'checked_in' || e.attendance === 'no_show' ? 'Reserva · realizada' : 'Reserva';
   return { upcoming: 'Reserva', in_progress: 'Reserva (agora)', checked_in: 'Reserva · check-in', no_show: 'Reserva · sem check-in' }[e.attendance ?? 'upcoming'];
@@ -365,6 +427,7 @@ export function ResidentContracts({ residentId, admin, tz }: { residentId: strin
   const q = useQuery({ queryKey: ['contracts', residentId], queryFn: () => api<ResidentContract[]>(`/residents/${residentId}/contracts`) });
   const [form, setForm] = useState<{ contract?: ResidentContract } | null>(null);
   const [adjusting, setAdjusting] = useState<ResidentContract | null>(null);
+  const [recordingUsage, setRecordingUsage] = useState<ResidentContract | null>(null);
   const [statement, setStatement] = useState<ResidentContract | null>(null);
   const [ending, setEnding] = useState<ResidentContract | null>(null);
   const [removing, setRemoving] = useState<ResidentContract | null>(null);
@@ -438,6 +501,11 @@ export function ResidentContracts({ residentId, admin, tz }: { residentId: strin
                       <Button size="sm" variant="outline" onClick={() => setAdjusting(c)}>
                         Ajustar saldo
                       </Button>
+                      {c.startsOn.slice(0, 10) <= todayIn(tz) ? (
+                        <Button size="sm" variant="outline" onClick={() => setRecordingUsage(c)}>
+                          Horas consumidas
+                        </Button>
+                      ) : null}
                       <Button size="sm" variant="ghost" onClick={() => setForm({ contract: c })}>
                         Editar
                       </Button>
@@ -459,6 +527,7 @@ export function ResidentContracts({ residentId, admin, tz }: { residentId: strin
       </CardContent>
       {form ? <ContractForm residentId={residentId} contract={form.contract} onClose={() => setForm(null)} /> : null}
       {adjusting ? <AdjustDialog contract={adjusting} onClose={() => setAdjusting(null)} /> : null}
+      {recordingUsage ? <UsageDialog contract={recordingUsage} tz={tz} onClose={() => setRecordingUsage(null)} /> : null}
       {statement ? <StatementDialog contract={statement} tz={tz} onClose={() => setStatement(null)} /> : null}
       {ending ? <EndDialog contract={ending} onClose={() => setEnding(null)} /> : null}
       {removing ? <RemoveDialog contract={removing} onClose={() => setRemoving(null)} /> : null}

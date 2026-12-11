@@ -312,3 +312,28 @@ describe('remover', () => {
     await expectDomainError(contracts.remove(orgId, d.id, staff), 'validation', 'contract_has_bookings');
   });
 });
+
+describe('horas consumidas registradas pela equipe', () => {
+  it('contam como usadas no mês atual; só até hoje, dentro do mês e da vigência', async () => {
+    const ritaId = (await residents.create(orgId, { name: 'Rita', phone: `1197${suffix}9`, email: 'rita@teste.art' }, staff)).id;
+    const c = await contracts.create(orgId, ritaId, { spaceId: otherSpaceId, monthlyMinutes: 600, cycleDay: 1, startsOn: '2026-11-05' }, staff, NOW);
+    events.length = 0;
+    await contracts.recordUsage(orgId, c.id, { minutes: 120, usedOn: '2026-11-20', note: '  usou sem reservar ' }, staff, NOW);
+    expect(events.map((e) => e.type)).toContain('hours.changed');
+    const cycle = (await contracts.balance(orgId, c.id, NOW)).cycles[0]!;
+    expect(cycle).toMatchObject({ grantedMinutes: 600, adjustedMinutes: 0, usedMinutes: 120, availableMinutes: 480 });
+    expect(cycle.ledger.find((e) => e.kind === 'usage')).toMatchObject({ minutes: -120, note: 'usou sem reservar', at: at('2026-11-20T00:00') });
+    // A reserva pelo workspace respeita o saldo que sobrou.
+    await expectDomainError(
+      residentBookings.book(orgId, ritaId, { contractId: c.id, startAt: at('2026-11-25T09:00'), endAt: at('2026-11-25T17:30') }, { channel: 'resident', residentAccountId: 'acc-rita' }, NOW),
+      'validation',
+      'insufficient_hours',
+    );
+
+    await expectDomainError(contracts.recordUsage(orgId, c.id, { minutes: 45, usedOn: '2026-11-20' }, staff, NOW), 'validation');
+    await expectDomainError(contracts.recordUsage(orgId, c.id, { minutes: 0, usedOn: '2026-11-20' }, staff, NOW), 'validation');
+    await expectDomainError(contracts.recordUsage(orgId, c.id, { minutes: 60, usedOn: '2026-11-22' }, staff, NOW), 'validation', 'usage_in_future');
+    await expectDomainError(contracts.recordUsage(orgId, c.id, { minutes: 60, usedOn: '2026-10-31' }, staff, NOW), 'validation', 'usage_outside_cycle');
+    await expectDomainError(contracts.recordUsage(orgId, c.id, { minutes: 60, usedOn: '2026-11-04' }, staff, NOW), 'validation', 'usage_outside_contract');
+  });
+});

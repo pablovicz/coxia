@@ -27,6 +27,11 @@ const adjustSchema = z.object({
   minutes: z.number().int().multipleOf(30).refine((m) => m !== 0, 'Ajuste diferente de zero'),
   note: z.string().trim().min(1).max(300),
 });
+const usageSchema = z.object({
+  minutes: z.number().int().positive().multipleOf(30),
+  usedOn: isoDate,
+  note: z.string().trim().max(300).nullish(),
+});
 
 const FILE_MAX = 10 * 1024 * 1024;
 const EXT: Record<string, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -76,6 +81,13 @@ export class ContractsController {
   @Post('contracts/:id/adjustments')
   adjust(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(v(adjustSchema)) body: z.infer<typeof adjustSchema>) {
     return this.contracts.adjust(user.organizationId, id, body, webActor(user));
+  }
+
+  /** Horas consumidas pelo residente (uso sem reserva), registradas pela equipe. */
+  @Roles('owner', 'admin')
+  @Post('contracts/:id/usages')
+  recordUsage(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(v(usageSchema)) body: z.infer<typeof usageSchema>) {
+    return this.contracts.recordUsage(user.organizationId, id, body, webActor(user));
   }
 
   /** Remove um contrato cadastrado por engano (sem mensalidade paga nem reservas). */
