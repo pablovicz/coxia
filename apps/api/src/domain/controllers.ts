@@ -249,6 +249,12 @@ export class BookingsController {
     return this.bookings.listOccurrences(user.organizationId, q.from, q.to, { spaceId: q.spaceId });
   }
 
+  /** Próxima data da série: por ela se edita "desta em diante" (ex.: na ficha do residente). */
+  @Get('bookings/:id/next')
+  next(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.bookings.nextOccurrence(user.organizationId, id);
+  }
+
   @Get('availability')
   availability(@CurrentUser() user: AuthUser, @Query(v(z.object({ date: isoDate, spaceId: z.string().optional() }))) q: { date: string; spaceId?: string }) {
     return this.bookings.availability(user.organizationId, q.date, { spaceId: q.spaceId });
@@ -281,7 +287,8 @@ export class BookingsController {
 
   @Roles('owner', 'admin', 'staff')
   @Patch('bookings/:id/series')
-  updateSeries(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(v(updateSeriesSchema)) body: z.infer<typeof updateSeriesSchema>) {
+  async updateSeries(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(v(updateSeriesSchema)) body: z.infer<typeof updateSeriesSchema>) {
+    if (await this.bookings.usesContract(user.organizationId, id)) return this.residentBookings.rescheduleSeries(user.organizationId, id, body, webActor(user));
     return this.bookings.updateSeries(user.organizationId, id, body, webActor(user));
   }
 

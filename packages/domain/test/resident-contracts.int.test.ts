@@ -257,6 +257,30 @@ describe('reservas do residente', () => {
     expect(r.occurrences.map((o) => o.startAt.toISOString())).toEqual([at('2026-11-22T10:00').toISOString(), at('2026-11-29T10:00').toISOString()]);
     const series = await db.booking.findUniqueOrThrow({ where: { id: r.booking.id } });
     expect(series.seriesUntil!.toISOString().slice(0, 10)).toBe('2026-11-30');
+
+    // Mudar a série: horário de todas as datas, saldo conferido para elas juntas, convite de cada uma.
+    const edit = (localStartTime: string, localEndTime: string, now = NOW) =>
+      residentBookings.rescheduleSeries(orgId, r.booking.id, { localStartTime, localEndTime, fromDate: '2026-11-22' }, staff, now);
+    const before = (await contracts.balance(orgId, xpoContractId, NOW)).cycles[0]!.availableMinutes;
+    expect(await edit('14:00', '16:00')).toEqual({ updated: 2, skipped: [] });
+    expect((await contracts.balance(orgId, xpoContractId, NOW)).cycles[0]!.availableMinutes).toBe(before - 120);
+    for (const o of r.occurrences) expect(await db.notificationDelivery.count({ where: { idempotencyKey: `booking_request:${o.id}:1` } })).toBe(1);
+    await expectDomainError(edit('08:00', '20:00'), 'validation', 'insufficient_hours');
+    await expectDomainError(edit('14:15', '16:00'), 'validation');
+    await expectDomainError(bookings.updateSeries(orgId, r.booking.id, { localStartTime: '08:00', localEndTime: '20:00', fromDate: '2026-11-22' }, staff), 'validation');
+    await expectDomainError(
+      residentBookings.rescheduleSeries(orgId, r.booking.id, { localStartTime: '14:00', localEndTime: '16:00', fromDate: '2026-11-22', spaceId: otherSpaceId }, staff, NOW),
+      'validation',
+    );
+
+    // A de 22/11 já começou: fica como foi, e só a seguinte muda.
+    const started = at('2026-11-22T14:30');
+    expect((await bookings.nextOccurrence(orgId, r.booking.id, started)).startAt).toEqual(at('2026-11-29T14:00'));
+    expect(await edit('10:00', '11:00', started)).toEqual({ updated: 1, skipped: [] });
+    const occs = await db.bookingOccurrence.findMany({ where: { bookingId: r.booking.id }, orderBy: { startAt: 'asc' } });
+    expect(occs.map((o) => o.startAt)).toEqual([at('2026-11-22T14:00'), at('2026-11-29T10:00')]);
+    // Volta ao horário original para os próximos testes.
+    await edit('10:00', '11:00');
   });
 });
 

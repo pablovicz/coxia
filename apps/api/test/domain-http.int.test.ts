@@ -173,6 +173,14 @@ describe('reservas', () => {
     expect(res.body.bookings).toHaveLength(2);
     expect(res.body.occurrences.length).toBeGreaterThan(0);
     expect(res.body.occurrences.every((o: { booking: { hourlyRateCents: number } }) => o.booking.hourlyRateCents === 5000)).toBe(true);
+    const next = await http().get(`/bookings/${res.body.bookings[0].id}/next`).set(as('viewer')).expect(200);
+    expect(next.body).toMatchObject({ bookingId: res.body.bookings[0].id, isException: false });
+    const moved = await http()
+      .patch(`/bookings/${res.body.bookings[0].id}/series`)
+      .set(as('staff'))
+      .send({ localStartTime: '10:00', localEndTime: '11:00', fromDate: `${year}-04-06` })
+      .expect(200);
+    expect(moved.body.updated).toBeGreaterThan(0);
     const cancel = await http()
       .post(`/bookings/${res.body.bookings[0].id}/cancel-series`)
       .set(as('staff'))

@@ -2,7 +2,7 @@ import type { Prisma } from '@coxia/database';
 import { addDays, type IsoDate, localDateOf, localDayBoundsUtc, openCycles, type OpenCycle } from '@coxia/shared';
 import { DateTime } from 'luxon';
 import { type Interval, openIntervals, subtractIntervals } from './availability';
-import type { BookingService, UpdateOccurrenceInput } from './bookings';
+import type { BookingService, UpdateOccurrenceInput, UpdateSeriesInput } from './bookings';
 import {
   type Actor,
   audit,
@@ -277,10 +277,35 @@ export class ResidentBookingService {
     const needsBalance = cycleOf(startAt) !== cycleOf(occ.startAt) || durationMinutes({ startAt, endAt }) > durationMinutes(occ);
     await this.bookings.updateOccurrence(organizationId, occurrenceId, { ...input, startAt, endAt }, actor, {
       beforeMove: async (tx) => {
-        if (needsBalance) await this.assertBalance(tx, contract.id, contract.cycleDay, tz, [{ start: startAt, end: endAt }], now, occurrenceId);
+        if (needsBalance) await this.assertBalance(tx, contract.id, contract.cycleDay, tz, [{ start: startAt, end: endAt }], now, [occurrenceId]);
       },
     });
     return this.getOwn(organizationId, contract.residentId, occurrenceId, now);
+  }
+
+  /**
+   * Muda o horário da série semanal a partir de `fromDate`, só nas datas que ainda não começaram.
+   * O saldo é conferido para todas juntas; o residente recebe o convite atualizado de cada uma.
+   */
+  async rescheduleSeries(organizationId: string, bookingId: string, input: UpdateSeriesInput, actor: Actor, now = new Date()) {
+    const booking = await this.db.booking.findFirst({ where: { id: bookingId, organizationId, contractId: { not: null } }, select: { contract: { include: contractInclude } } });
+    const contract = booking?.contract;
+    if (!contract) throw new DomainError('not_found', 'Série não encontrada');
+    const tz = (await getOrganization(this.db, organizationId)).timezone;
+    if (!isContractLive(contract, localDateOf(now, tz))) throw new DomainError('validation', 'Este contrato não está mais vigente', { code: 'contract_closed' });
+    await this.contracts.ensureGrants(contract, tz, now);
+    return this.bookings.updateSeries(organizationId, bookingId, input, actor, {
+      now,
+      beforeMove: async (tx, moves) => {
+        for (const m of moves) {
+          this.assertSlot(m.start, m.end, tz);
+          if (m.start < now) throw new DomainError('validation', 'Na data de hoje esse horário já passou: escolha outro ou altere a partir da próxima');
+        }
+        // As datas não mudam de mês: só depende do saldo se alguma ficar mais longa.
+        const longer = moves.filter((m) => durationMinutes({ startAt: m.start, endAt: m.end }) > durationMinutes(m.before));
+        if (longer.length) await this.assertBalance(tx, contract.id, contract.cycleDay, tz, moves, now, moves.map((m) => m.id));
+      },
+    });
   }
 
   /** Renomeia a própria reserva (vale para a série inteira). */
@@ -431,12 +456,12 @@ export class ResidentBookingService {
 
   /**
    * Trava o contrato (reservas simultâneas do mesmo residente esperam a vez) e confere o saldo.
-   * `replacing`: a reserva que está sendo remarcada; as horas atuais dela voltam antes da conta.
+   * `replacing`: as reservas que estão sendo remarcadas; as horas atuais delas voltam antes da conta.
    */
-  private async assertBalance(tx: Tx, contractId: string, cycleDay: number, timezone: string, intervals: Interval[], now: Date, replacing?: string) {
+  private async assertBalance(tx: Tx, contractId: string, cycleDay: number, timezone: string, intervals: Interval[], now: Date, replacing: string[] = []) {
     await tx.$queryRaw`SELECT id FROM "resident_contracts" WHERE id = ${contractId} FOR UPDATE`;
     const { grants, occurrences } = await this.contracts.ledgerData(tx, contractId);
-    const res = canAfford(intervals, grants, replacing ? occurrences.filter((o) => o.id !== replacing) : occurrences, { cycleDay, timezone }, now);
+    const res = canAfford(intervals, grants, occurrences.filter((o) => !replacing.includes(o.id)), { cycleDay, timezone }, now);
     if (!res.ok) {
       const s = res.shortfalls[0]!;
       throw new DomainError('validation', `Saldo insuficiente: a reserva precisa de ${formatMinutes(s.neededMinutes)} e o ciclo tem ${formatMinutes(s.availableMinutes)} disponíveis`, {

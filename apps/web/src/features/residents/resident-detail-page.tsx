@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { ArrowDownLeft, AtSign, CalendarClock, ChevronLeft, FileText, Mail, Paperclip, Pencil, Wallet } from 'lucide-react';
 import { DateTime } from 'luxon';
 import { type ReactNode, useState } from 'react';
@@ -10,7 +10,8 @@ import { Button } from '@coxia/ui/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@coxia/ui/components/ui/card';
 import { Skeleton } from '@coxia/ui/components/ui/input';
 import { IncomeDialog } from '@/features/finance/incomes';
-import { api, canManage, fetchResidentFile, type ResidentDetails } from '@/lib/api';
+import { BookingDialogs, type BookingDialogState } from '@/features/rooms/booking-dialogs';
+import { api, canBook, canManage, fetchResidentFile, type Occurrence, type ResidentDetails, type Space } from '@/lib/api';
 import { formatBRL, formatCompetence, formatPhone } from '@coxia/ui/lib/format';
 import { WhatsappButton } from '@/components/whatsapp-button';
 import { RoomIcon, roomStyle } from '@coxia/ui/lib/rooms';
@@ -48,6 +49,15 @@ export function ResidentDetailPage() {
   const [editing, setEditing] = useState(false);
   const [paying, setPaying] = useState(false);
   const [payment, setPayment] = useState<ResidentDetails['payments'][number] | null>(null);
+  const mayBook = canBook(session?.user.role);
+  const [booking, setBooking] = useState<BookingDialogState | null>(null);
+  const spaces = useQuery({ queryKey: ['spaces'], queryFn: () => api<Space[]>('/spaces'), enabled: mayBook });
+  // Editar a programação = editar a série a partir da próxima data.
+  const openSeries = useMutation({
+    mutationFn: (bookingId: string) => api<Occurrence>(`/bookings/${bookingId}/next`),
+    onSuccess: (occ) => setBooking({ occ, mode: 'edit', scope: 'series' }),
+    onError: (err) => toast.error(err instanceof Error ? err.message : 'Não foi possível abrir a reserva.'),
+  });
   const details = useQuery({ queryKey: ['resident', id], queryFn: () => api<ResidentDetails>(`/residents/${id}`) });
   const d = details.data;
   const r = d?.resident;
@@ -148,11 +158,24 @@ export function ResidentDetailPage() {
                                   <span className="tabular"> · {time(s.start)}–{time(s.end)}</span>
                                   {s.title ? <span className="text-muted-foreground"> · {s.title}</span> : null}
                                 </span>
-                                <span className="text-muted-foreground">
-                                  {s.since ? `desde ${date(s.since)}` : ''}
-                                  {s.until ? ` até ${date(s.until)}` : s.since ? ', sem fim' : ''}
-                                  {s.hourlyRateCents ? ` · ${formatBRL(s.hourlyRateCents)}/h` : ''}
-                                  {s.periodRateCents ? ` · ${formatBRL(s.periodRateCents)}/período` : ''}
+                                <span className="flex items-center gap-2 text-muted-foreground">
+                                  <span>
+                                    {s.since ? `desde ${date(s.since)}` : ''}
+                                    {s.until ? ` até ${date(s.until)}` : s.since ? ', sem fim' : ''}
+                                    {s.hourlyRateCents ? ` · ${formatBRL(s.hourlyRateCents)}/h` : ''}
+                                    {s.periodRateCents ? ` · ${formatBRL(s.periodRateCents)}/período` : ''}
+                                  </span>
+                                  {mayBook ? (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      aria-label={`Editar reserva de ${rental.space.name}, ${time(s.start)}–${time(s.end)}`}
+                                      loading={openSeries.isPending && openSeries.variables === s.bookingId}
+                                      onClick={() => openSeries.mutate(s.bookingId)}
+                                    >
+                                      Editar
+                                    </Button>
+                                  ) : null}
                                 </span>
                               </li>
                             ))}
@@ -257,6 +280,7 @@ export function ResidentDetailPage() {
             </aside>
           </div>
 
+          <BookingDialogs state={booking} onChange={setBooking} spaces={spaces.data ?? []} timezone={tz} />
           {editing ? <ResidentForm resident={r} onClose={() => setEditing(false)} /> : null}
           {payment ? <ResidentPaymentDialog payment={payment} residentId={r.id} tz={tz} onClose={() => setPayment(null)} /> : null}
           {paying ? <IncomeDialog tz={tz} resident={{ contactId: r.contactId, name: r.name }} onClose={() => setPaying(false)} /> : null}

@@ -145,6 +145,12 @@ export interface UpdateSeriesInput {
   details?: BookingDetailsInput;
 }
 
+/** Uma data da série que muda: de `before` para `start`–`end`. */
+export interface SeriesMove extends Interval {
+  id: string;
+  before: { startAt: Date; endAt: Date };
+}
+
 type BookingPlan = {
   intervals: Interval[];
   series: { rule: string; startsOn: IsoDate; localStart: string; localEnd: string; until: IsoDate | null; horizon: IsoDate } | null;
@@ -226,6 +232,22 @@ export class BookingService {
   async getOccurrence(organizationId: string, occurrenceId: string) {
     const occ = await this.db.bookingOccurrence.findFirst({ where: { id: occurrenceId, organizationId }, include: occurrenceInclude });
     if (!occ) throw new DomainError('not_found', 'Reserva não encontrada');
+    return occ;
+  }
+
+  /** Reserva de residente: consome as horas de um contrato e segue as regras dele. */
+  async usesContract(organizationId: string, bookingId: string) {
+    return (await this.db.booking.count({ where: { id: bookingId, organizationId, contractId: { not: null } } })) > 0;
+  }
+
+  /** Próxima data de uma série, para editá-la a partir dali (as que seguem o horário da série primeiro). */
+  async nextOccurrence(organizationId: string, bookingId: string, now = new Date()) {
+    const occ = await this.db.bookingOccurrence.findFirst({
+      where: { organizationId, bookingId, status: { not: 'cancelled' }, startAt: { gt: now } },
+      include: occurrenceInclude,
+      orderBy: [{ isException: 'asc' }, { startAt: 'asc' }],
+    });
+    if (!occ) throw new DomainError('not_found', 'Esta reserva não tem próximas datas');
     return occ;
   }
 
@@ -585,9 +607,16 @@ export class BookingService {
   /**
    * Altera o horário local (e a sala) da série a partir de `fromDate`. Ocorrências marcadas como
    * exceção não mudam. Com onConflict="skip", as que não couberem ficam como estavam e são relatadas.
-   * Série de residente não passa por aqui: cada data é conferida com o saldo do contrato.
+   * Série de residente só com `rules` (ResidentBookingService.rescheduleSeries): confere o contrato
+   * e o saldo dentro da transação, e só mexe no que ainda não começou.
    */
-  async updateSeries(organizationId: string, bookingId: string, input: UpdateSeriesInput, actor: Actor) {
+  async updateSeries(
+    organizationId: string,
+    bookingId: string,
+    input: UpdateSeriesInput,
+    actor: Actor,
+    rules?: { now: Date; beforeMove: (tx: Tx, moves: SeriesMove[]) => Promise<void> },
+  ) {
     if (!HHMM.test(input.localStartTime) || !HHMM.test(input.localEndTime) || input.localStartTime >= input.localEndTime) {
       throw new DomainError('validation', 'Horário inválido');
     }
@@ -598,13 +627,14 @@ export class BookingService {
       include: { space: { include: { availabilityRules: true } } },
     });
     if (!booking?.recurrenceRule) throw new DomainError('not_found', 'Série não encontrada');
-    if (booking.contractId) throw new DomainError('validation', 'Reserva de residente: altere uma data de cada vez');
+    if (booking.contractId && !rules) throw new DomainError('validation', 'Esta série usa o saldo de um contrato de residente');
     const spaceId = input.spaceId ?? booking.spaceId;
+    if (booking.contractId && spaceId !== booking.spaceId) throw new DomainError('validation', 'A sala da reserva de residente é a do contrato');
     const space = spaceId === booking.spaceId ? booking.space : await this.bookableSpace(organizationId, spaceId);
 
     const from = localDayBoundsUtc(input.fromDate, tz).start;
     const targets = await this.db.bookingOccurrence.findMany({
-      where: { bookingId, status: { not: 'cancelled' }, isException: false, startAt: { gte: from } },
+      where: { bookingId, status: { not: 'cancelled' }, isException: false, startAt: { gte: from, ...(rules ? { gt: rules.now } : {}) }, ...(rules ? { checkedInAt: null } : {}) },
       orderBy: { startAt: 'asc' },
     });
     const moved = targets
@@ -631,9 +661,11 @@ export class BookingService {
     try {
       const result = await this.db.$transaction(async (tx) => {
         if (details) await this.applyDetails(tx, organizationId, booking, details, actor);
+        if (rules) await rules.beforeMove(tx, apply);
         for (const m of apply) {
           await tx.bookingOccurrence.update({ where: { id: m.id }, data: { startAt: m.start, endAt: m.end, spaceId } });
         }
+        await enqueueBookingEmails(tx, apply.map((m) => m.id), 'REQUEST', { bump: true });
         await tx.booking.update({
           where: { id: bookingId },
           data: { localStartTime: input.localStartTime, localEndTime: input.localEndTime, spaceId },
