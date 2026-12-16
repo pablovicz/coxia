@@ -44,17 +44,36 @@ export const createBookingSchema = z
     path: ['responsiblePhone'],
   });
 
+/** Dados da reserva (valem para todas as datas dela). Campo ausente fica como está. */
+const bookingDetails = z
+  .object({
+    title: z.string().max(120).nullish(),
+    contactId: z.string().min(1).optional(),
+    responsibleName: z.string().max(120).optional(),
+    responsiblePhone: phone.optional(),
+    hourlyRateCents: z.number().int().positive().nullish(),
+    periodRateCents: z.number().int().positive().nullish(),
+    notifyOneHourBefore: z.boolean().optional(),
+  })
+  .refine((d) => !!d.contactId || !!d.responsibleName?.trim() === !!d.responsiblePhone, {
+    message: 'Informe o nome e o telefone de quem vai usar a sala',
+    path: ['responsiblePhone'],
+  });
+
 export const updateOccurrenceSchema = z.object({
-  startAt: isoDateTime,
-  endAt: isoDateTime,
-  spaceId: z.string().optional(),
+  startAt: isoDateTime.optional(),
+  endAt: isoDateTime.optional(),
+  spaceId: z.string().min(1).optional(),
+  details: bookingDetails.optional(),
 });
 
 export const updateSeriesSchema = z.object({
   localStartTime: hhmm,
   localEndTime: hhmm,
   fromDate: isoDate,
+  spaceId: z.string().min(1).optional(),
   onConflict: z.enum(['fail', 'skip']).optional(),
+  details: bookingDetails.optional(),
 });
 
 export const cancelSeriesSchema = z.object({ fromDate: isoDate, wholeGroup: z.boolean().optional() });

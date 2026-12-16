@@ -111,7 +111,8 @@ export function planNotifications(input: PlannerInput): PlannedNotification[] {
       if (!recipients.length) continue;
       out.push({
         kind: 'booking_day_before',
-        dedupeKey: `booking_day_before:${b.occurrenceId}`,
+        // O início entra na chave: reserva remarcada depois do aviso avisa de novo, com a data nova.
+        dedupeKey: `booking_day_before:${b.occurrenceId}:${b.startAt.toISOString()}`,
         targetType: 'booking_occurrence',
         targetId: b.occurrenceId,
         recipients,
@@ -190,7 +191,7 @@ export function planNotifications(input: PlannerInput): PlannedNotification[] {
     if (minutes <= 0 || minutes > 60) continue;
     out.push({
       kind: 'booking_one_hour_before',
-      dedupeKey: `booking_one_hour_before:${b.occurrenceId}`,
+      dedupeKey: `booking_one_hour_before:${b.occurrenceId}:${b.startAt.toISOString()}`,
       targetType: 'booking_occurrence',
       targetId: b.occurrenceId,
       recipients: [b.responsiblePhone],

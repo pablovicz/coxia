@@ -200,6 +200,9 @@ describe('golden: planejamento de notificações', () => {
     const occ = { occurrenceId: 'b1', startAt: at('2026-11-14T14:00'), endAt: at('2026-11-14T17:00'), spaceName: 'Sala Grande', title: 'Ensaio', responsiblePhone: '5511900000003' };
     const dayBefore = planNotifications({ ...base, bookingsTomorrow: [occ] }).find((n) => n.kind === 'booking_day_before');
     expect(dayBefore?.text).toBe('Lembrete: amanhã (sáb, 14/11) você tem a Sala Grande das 14h–17h — Ensaio.');
+    // Remarcada depois do aviso: a chave muda e o responsável recebe o horário novo.
+    const rescheduled = planNotifications({ ...base, bookingsTomorrow: [{ ...occ, startAt: at('2026-11-14T15:00') }] }).find((n) => n.kind === 'booking_day_before');
+    expect(rescheduled?.dedupeKey).not.toBe(dayBefore?.dedupeKey);
 
     const soon = { ...occ, startAt: at('2026-11-13T07:30'), endAt: at('2026-11-13T09:00'), notifyOneHourBefore: true };
     const out = planNotifications({ ...base, now: at('2026-11-13T06:45'), bookingsSoon: [soon] });

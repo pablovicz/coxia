@@ -230,6 +230,15 @@ describe('reservas pela administração (pelo residente)', () => {
     expect(short.status).toBe(422);
     expect(short.body.details).toMatchObject({ code: 'insufficient_hours' });
 
+    // Remarcar: o residente pelo workspace e a equipe pelo painel, sem gastar mais horas.
+    const times = (hhmm: string, minutes = 60) => ({ startAt: slot(1, hhmm).toISOString(), endAt: new Date(slot(1, hhmm).getTime() + minutes * 60_000).toISOString() });
+    const moved = await http().patch(`/me/bookings/occurrences/${occurrenceId}`).set(auth(lumeToken)).send(times('10:00')).expect(200);
+    expect(moved.body).toMatchObject({ id: occurrenceId, startAt: times('10:00').startAt, minutes: 60 });
+    const byStaff = await http().patch(`/bookings/occurrences/${occurrenceId}`).set(auth(staffToken)).send(times('11:00')).expect(200);
+    expect(byStaff.body).toMatchObject({ startAt: times('11:00').startAt, booking: { contractId } });
+    await http().patch(`/bookings/occurrences/${occurrenceId}`).set(auth(staffToken)).send(times('11:15')).expect(422);
+    expect((await http().get(`/contracts/${contractId}`).set(auth(adminToken)).expect(200)).body.cycles[0].availableMinutes).toBe(after);
+
     // Contrato de outra organização não existe para esta.
     await http().post(`/contracts/nao-existe/bookings`).set(auth(adminToken)).send(body).expect(404);
     await http().post(`/me/bookings/occurrences/${occurrenceId}/cancel`).set(auth(lumeToken)).expect(200);

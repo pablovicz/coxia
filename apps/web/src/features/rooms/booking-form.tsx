@@ -26,13 +26,13 @@ export function conflictText(c: Conflict, tz: string): string {
 }
 
 /** Durações de 30 min a 12 h. */
-const DURATIONS = Array.from({ length: 24 }, (_, i) => (i + 1) * 30);
+export const DURATIONS = Array.from({ length: 24 }, (_, i) => (i + 1) * 30);
 export const durationLabel = (min: number) => (min < 60 ? `${min} min` : min % 60 ? `${Math.floor(min / 60)}h${min % 60}` : `${min / 60}h`);
 
 /** "16:00" → "16h"; "16:30" → "16h30". */
-const endLabel = (hhmm: string) => hhmm.replace(':00', 'h').replace(':', 'h');
+export const endLabel = (hhmm: string) => hhmm.replace(':00', 'h').replace(':', 'h');
 
-function addMinutes(hhmm: string, minutes: number): string | null {
+export function addMinutes(hhmm: string, minutes: number): string | null {
   const [h, m] = hhmm.split(':').map(Number) as [number, number];
   const total = h * 60 + m + minutes;
   if (total > 24 * 60) return null;
@@ -90,10 +90,7 @@ export function BookingForm({
   const [perDay, setPerDay] = useState(false);
   const [dayTimes, setDayTimes] = useState<Record<number, { start: string; duration: number }>>({});
   const [until, setUntil] = useState('');
-  const [contact, setContact] = useState<Contact | null>(null);
-  const [newPerson, setNewPerson] = useState(false);
-  const [personName, setPersonName] = useState('');
-  const [personPhone, setPersonPhone] = useState('');
+  const [person, setPerson] = useState<Person>(NO_PERSON);
   const space = spaces.find((s) => s.id === spaceId);
   const [rate, setRate] = useState(space?.hourlyRateCents != null ? centsToInput(space.hourlyRateCents) : '');
   const [periodRate, setPeriodRate] = useState(space?.periodRateCents != null ? centsToInput(space.periodRateCents) : '');
@@ -133,10 +130,7 @@ export function BookingForm({
 
   const mutation = useMutation({
     mutationFn: (onConflict: 'fail' | 'skip') => {
-      const person = contact
-        ? { contactId: contact.id }
-        : { responsibleName: personName.trim(), responsiblePhone: personPhone.trim() };
-      const common = { spaceId, title: title.trim() || null, hourlyRateCents: rateCents, periodRateCents: periodCents, notifyOneHourBefore: notifyHour, onConflict, ...person };
+      const common = { spaceId, title: title.trim() || null, hourlyRateCents: rateCents, periodRateCents: periodCents, notifyOneHourBefore: notifyHour, onConflict, ...personPayload(person) };
       return apiSend<{ occurrences: unknown[]; skipped: Conflict[] }>(
         '/bookings',
         'POST',
@@ -177,9 +171,7 @@ export function BookingForm({
     if (recurring && days.length === 0) return setError('Marque pelo menos um dia da semana.');
     if (recurring && (!startsOn || startsOn < today)) return setError('"Começa em" precisa ser hoje ou depois.');
     if (recurring && until && until < startsOn) return setError('"Repetir até" precisa ser depois do início.');
-    if (!contact && (!personName.trim() || personPhone.replace(/\D/g, '').length < 10)) {
-      return setError('Informe o responsável: escolha um contato ou cadastre nome e telefone (com DDD).');
-    }
+    if (!personComplete(person)) return setError(PERSON_REQUIRED);
     if (rate.trim() && !rateCents) return setError('Valor da hora inválido. Use, por exemplo, 80,00.');
     if (periodRate.trim() && !periodCents) return setError('Valor do período inválido. Use, por exemplo, 300,00.');
     mutation.mutate('fail');
@@ -187,9 +179,6 @@ export function BookingForm({
 
   const total = rentalPriceCents(duration, rateCents, periodCents);
   const weekTotal = total != null ? daySlots.reduce((sum, d) => sum + (rentalPriceCents(d.duration, rateCents, periodCents) ?? 0), 0) : null;
-  const discount = space?.hourlyRateCents && rateCents && rateCents < space.hourlyRateCents ? Math.round((1 - rateCents / space.hourlyRateCents) * 100) : null;
-  const periodDiscount =
-    space?.periodRateCents && periodCents && periodCents < space.periodRateCents ? Math.round((1 - periodCents / space.periodRateCents) * 100) : null;
   /** "2h × R$ 35,00" ou, com período, "5h (1 período + 1h × R$ 35,00)". */
   const breakdown = (() => {
     if (!periodCents) return rateCents ? `${durationLabel(duration)} × ${formatBRL(rateCents)}` : durationLabel(duration);
@@ -245,61 +234,10 @@ export function BookingForm({
 
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1.5 text-sm font-medium">Responsável</legend>
-            {contact ? (
-              <div className="flex items-center gap-3 rounded-md border bg-muted/40 px-3 py-2">
-                <ContactAvatar contact={contact} size={40} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">{contact.name ?? contact.whatsappName ?? formatPhone(contact.phone)}</p>
-                  <p className="tabular text-sm text-muted-foreground">{formatPhone(contact.phone)}</p>
-                </div>
-                <Button variant="ghost" size="sm" onClick={() => setContact(null)}>
-                  Trocar
-                </Button>
-              </div>
-            ) : newPerson ? (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Nome do responsável">{(id) => <Input id={id} value={personName} maxLength={120} onChange={(e) => setPersonName(e.target.value)} />}</Field>
-                <Field label="WhatsApp do responsável" hint="Vira contato; recebe o aviso da véspera">
-                  {(id, describedBy) => (
-                    <Input id={id} inputMode="tel" value={personPhone} placeholder="11 98765-4321" aria-describedby={describedBy} onChange={(e) => setPersonPhone(e.target.value)} />
-                  )}
-                </Field>
-                <button type="button" className="min-h-11 text-left text-sm font-medium text-primary underline-offset-4 hover:underline sm:col-span-2" onClick={() => setNewPerson(false)}>
-                  Buscar nos contatos
-                </button>
-              </div>
-            ) : (
-              <>
-                <ContactPicker onPick={setContact} inputId="booking-contact" />
-                <button type="button" className="min-h-11 self-start text-sm font-medium text-primary underline-offset-4 hover:underline" onClick={() => setNewPerson(true)}>
-                  Não está nos contatos? Cadastrar
-                </button>
-              </>
-            )}
+            <PersonFields value={person} onChange={setPerson} />
           </fieldset>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field
-              label="Valor da hora (R$)"
-              hint={space?.hourlyRateCents ? `Valor da sala: ${formatBRL(space.hourlyRateCents)}/h${discount ? ` · desconto de ${discount}%` : ''}` : 'Sala sem preço por hora'}
-            >
-              {(id, describedBy) => (
-                <Input id={id} inputMode="decimal" className="tabular" value={rate} placeholder="0,00" aria-describedby={describedBy} onChange={(e) => setRate(e.target.value)} />
-              )}
-            </Field>
-            <Field
-              label="Valor do período (R$)"
-              hint={
-                space?.periodRateCents
-                  ? `Período = 4h. Valor da sala: ${formatBRL(space.periodRateCents)}${periodDiscount ? ` · desconto de ${periodDiscount}%` : ''}`
-                  : 'Período = 4h. Sala sem preço por período'
-              }
-            >
-              {(id, describedBy) => (
-                <Input id={id} inputMode="decimal" className="tabular" value={periodRate} placeholder="0,00" aria-describedby={describedBy} onChange={(e) => setPeriodRate(e.target.value)} />
-              )}
-            </Field>
-          </div>
+          <RateFields space={space} rate={rate} periodRate={periodRate} onRate={setRate} onPeriodRate={setPeriodRate} />
           {total ? (
             <p className="rounded-md bg-muted/60 px-3 py-2 text-sm" aria-live="polite">
               {recurring && perDay ? (
@@ -452,18 +390,7 @@ export function BookingForm({
         </div>
       </form>
 
-      {conflicts?.length ? (
-        <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/8 p-3 text-sm">
-          <p className="font-semibold text-destructive">
-            {conflicts.length === 1 ? 'Esse horário não está disponível:' : `${conflicts.length} datas não estão disponíveis:`}
-          </p>
-          <ul className="mt-1 list-disc pl-5">
-            {conflicts.slice(0, 6).map((c) => (
-              <li key={c.startAt}>{conflictText(c, timezone)}</li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      {conflicts?.length ? <ConflictList conflicts={conflicts} timezone={timezone} /> : null}
       {error ? (
         <p role="alert" className="mt-4 text-sm text-destructive">
           {error}
@@ -473,12 +400,129 @@ export function BookingForm({
   );
 }
 
-function ReminderOption({ className, checked, onChange }: { className?: string; checked: boolean; onChange: (v: boolean) => void }) {
+export function ReminderOption({ className, checked, onChange }: { className?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <fieldset className={className}>
       <legend className="mb-1 text-sm font-medium">Lembrete</legend>
       <Checkbox label="Avisar o responsável 1h antes" checked={checked} onChange={onChange} />
       <p className="text-xs text-muted-foreground">O responsável já recebe o aviso da véspera pelo WhatsApp.</p>
     </fieldset>
+  );
+}
+
+// ───────────── responsável ─────────────
+
+/** Quem vai usar a sala: contato escolhido ou nome e telefone digitados (viram contato). */
+export interface Person {
+  contact: Contact | null;
+  isNew: boolean;
+  name: string;
+  phone: string;
+}
+export const NO_PERSON: Person = { contact: null, isNew: false, name: '', phone: '' };
+export const PERSON_REQUIRED = 'Informe o responsável: escolha um contato ou cadastre nome e telefone (com DDD).';
+export const personComplete = (p: Person) => !!p.contact || (!!p.name.trim() && p.phone.replace(/\D/g, '').length >= 10);
+export const personPayload = (p: Person) => (p.contact ? { contactId: p.contact.id } : { responsibleName: p.name.trim(), responsiblePhone: p.phone.trim() });
+
+export function PersonFields({ value, onChange }: { value: Person; onChange: (p: Person) => void }) {
+  const { contact } = value;
+  const set = (patch: Partial<Person>) => onChange({ ...value, ...patch });
+  if (contact) {
+    return (
+      <div className="flex items-center gap-3 rounded-md border bg-muted/40 px-3 py-2">
+        <ContactAvatar contact={contact} size={40} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium">{contact.name ?? contact.whatsappName ?? formatPhone(contact.phone)}</p>
+          <p className="tabular text-sm text-muted-foreground">{formatPhone(contact.phone)}</p>
+        </div>
+        <Button variant="ghost" size="sm" onClick={() => set({ contact: null })}>
+          Trocar
+        </Button>
+      </div>
+    );
+  }
+  if (value.isNew) {
+    return (
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Nome do responsável">{(id) => <Input id={id} value={value.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} />}</Field>
+        <Field label="WhatsApp do responsável" hint="Vira contato; recebe o aviso da véspera">
+          {(id, describedBy) => (
+            <Input id={id} inputMode="tel" value={value.phone} placeholder="11 98765-4321" aria-describedby={describedBy} onChange={(e) => set({ phone: e.target.value })} />
+          )}
+        </Field>
+        <button type="button" className="min-h-11 text-left text-sm font-medium text-primary underline-offset-4 hover:underline sm:col-span-2" onClick={() => set({ isNew: false })}>
+          Buscar nos contatos
+        </button>
+      </div>
+    );
+  }
+  return (
+    <>
+      <ContactPicker onPick={(c) => set({ contact: c })} inputId="booking-contact" />
+      <button type="button" className="min-h-11 self-start text-sm font-medium text-primary underline-offset-4 hover:underline" onClick={() => set({ isNew: true })}>
+        Não está nos contatos? Cadastrar
+      </button>
+    </>
+  );
+}
+
+// ───────────── valores e conflitos ─────────────
+
+const discountOf = (full: number | null | undefined, value: number | null) => (full && value && value < full ? Math.round((1 - value / full) * 100) : null);
+
+/** Valor da hora e do período (4h), com o preço da sala e o desconto como referência. */
+export function RateFields({
+  space,
+  rate,
+  periodRate,
+  onRate,
+  onPeriodRate,
+}: {
+  space?: Space;
+  rate: string;
+  periodRate: string;
+  onRate: (v: string) => void;
+  onPeriodRate: (v: string) => void;
+}) {
+  const discount = discountOf(space?.hourlyRateCents, rate.trim() ? parseBRL(rate) : null);
+  const periodDiscount = discountOf(space?.periodRateCents, periodRate.trim() ? parseBRL(periodRate) : null);
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field
+        label="Valor da hora (R$)"
+        hint={space?.hourlyRateCents ? `Valor da sala: ${formatBRL(space.hourlyRateCents)}/h${discount ? ` · desconto de ${discount}%` : ''}` : 'Sala sem preço por hora'}
+      >
+        {(id, describedBy) => (
+          <Input id={id} inputMode="decimal" className="tabular" value={rate} placeholder="0,00" aria-describedby={describedBy} onChange={(e) => onRate(e.target.value)} />
+        )}
+      </Field>
+      <Field
+        label="Valor do período (R$)"
+        hint={
+          space?.periodRateCents
+            ? `Período = 4h. Valor da sala: ${formatBRL(space.periodRateCents)}${periodDiscount ? ` · desconto de ${periodDiscount}%` : ''}`
+            : 'Período = 4h. Sala sem preço por período'
+        }
+      >
+        {(id, describedBy) => (
+          <Input id={id} inputMode="decimal" className="tabular" value={periodRate} placeholder="0,00" aria-describedby={describedBy} onChange={(e) => onPeriodRate(e.target.value)} />
+        )}
+      </Field>
+    </div>
+  );
+}
+
+export function ConflictList({ conflicts, timezone }: { conflicts: Conflict[]; timezone: string }) {
+  return (
+    <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/8 p-3 text-sm">
+      <p className="font-semibold text-destructive">
+        {conflicts.length === 1 ? 'Esse horário não está disponível:' : `${conflicts.length} datas não estão disponíveis:`}
+      </p>
+      <ul className="mt-1 list-disc pl-5">
+        {conflicts.slice(0, 6).map((c) => (
+          <li key={c.startAt}>{conflictText(c, timezone)}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
