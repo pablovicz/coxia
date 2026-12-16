@@ -8,14 +8,14 @@ import { EmptyState, PageHeader } from '@coxia/ui/components/empty-state';
 import { Badge } from '@coxia/ui/components/ui/badge';
 import { Button } from '@coxia/ui/components/ui/button';
 import { Card } from '@coxia/ui/components/ui/card';
-import { Dialog } from '@coxia/ui/components/ui/dialog';
 import { Skeleton } from '@coxia/ui/components/ui/input';
 import { ApiBodyError, api, apiSend, canBook, isBookable, type Occurrence, type Space } from '@/lib/api';
 import { formatBRL, formatDayTitle, formatPhone, formatRange, formatShortDay, local, rentalPriceCents, todayIn } from '@coxia/ui/lib/format';
 import { ROOM_STATUS, RoomIcon, roomStyle } from '@coxia/ui/lib/rooms';
 import { cn } from '@coxia/ui/lib/utils';
 import { useAuth, useCheckInEnabled } from '@/providers/auth-provider';
-import { BookingEditDialog, canEdit } from './booking-edit-form';
+import { BookingDialogs, type BookingDialogState } from './booking-dialogs';
+import { canEdit } from './booking-edit-form';
 import { BookingForm } from './booking-form';
 import { AGENDA_VIEWS, type AgendaView, isAgendaView, monthGrid, monthsOf, periodOf, shiftPeriod, WEEKDAY_HEADERS } from '@coxia/ui/calendar/calendar';
 
@@ -68,8 +68,7 @@ export function AgendaPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [room, setRoom] = useState<string>('all');
   const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<Occurrence | null>(null);
-  const [cancelling, setCancelling] = useState<Occurrence | null>(null);
+  const [opened, setOpened] = useState<BookingDialogState | null>(null);
 
   const period = periodOf(view, date);
   const inPeriod = (d: string) => d >= period.start && d < period.end;
@@ -99,7 +98,7 @@ export function AgendaPage() {
 
   const bookable = (spaces.data ?? []).filter(isBookable);
   const mayBook = canBook(session?.user.role);
-  const actions: OccurrenceActions | undefined = mayBook ? { edit: setEditing, cancel: setCancelling } : undefined;
+  const actions: OccurrenceActions | undefined = mayBook ? { edit: (occ) => setOpened({ occ, mode: 'edit' }), cancel: (occ) => setOpened({ occ, mode: 'cancel' }) } : undefined;
 
   const setView = (v: AgendaView) => {
     setParams(v === 'semana' ? {} : { visao: v }, { replace: true });
@@ -204,19 +203,7 @@ export function AgendaPage() {
       {formOpen && bookable.length ? (
         <BookingForm open onOpenChange={setFormOpen} spaces={bookable} timezone={tz} defaultDate={focusDay ?? (inPeriod(today) ? today : period.start)} />
       ) : null}
-      {editing && spaces.data ? (
-        <BookingEditDialog
-          occ={editing}
-          spaces={spaces.data}
-          timezone={tz}
-          onClose={() => setEditing(null)}
-          onCancelBooking={() => {
-            setCancelling(editing);
-            setEditing(null);
-          }}
-        />
-      ) : null}
-      <CancelDialog occ={cancelling} tz={tz} onClose={() => setCancelling(null)} />
+      <BookingDialogs state={opened} onChange={setOpened} spaces={spaces.data ?? []} timezone={tz} />
     </>
   );
 }
@@ -671,60 +658,5 @@ function OccurrenceChip({ occ, tz, actions }: { occ: Occurrence; tz: string; act
         <span className="truncate">{occ.space.name}</span>
       </span>
     </button>
-  );
-}
-
-function CancelDialog({ occ, tz, onClose }: { occ: Occurrence | null; tz: string; onClose: () => void }) {
-  const qc = useQueryClient();
-  const done = (msg: string) => {
-    qc.invalidateQueries({ queryKey: ['bookings'] });
-    qc.invalidateQueries({ queryKey: ['overview'] });
-    toast.success(msg);
-    onClose();
-  };
-  const one = useMutation({
-    mutationFn: (id: string) => apiSend(`/bookings/occurrences/${id}/cancel`, 'POST'),
-    onSuccess: () => done('Reserva cancelada.'),
-    onError: (e) => toast.error(e.message),
-  });
-  const series = useMutation({
-    mutationFn: ({ o, wholeGroup }: { o: Occurrence; wholeGroup?: boolean }) =>
-      apiSend(`/bookings/${o.bookingId}/cancel-series`, 'POST', { fromDate: local(o.startAt, tz).toISODate(), wholeGroup: !!wholeGroup }),
-    onSuccess: (_d, v) => done(v.wholeGroup ? 'A reserva foi cancelada em todos os dias, desta data em diante.' : 'Esta e as próximas datas foram canceladas.'),
-    onError: (e) => toast.error(e.message),
-  });
-  if (!occ) return null;
-  const isSeries = !!occ.booking.recurrenceRule;
-  return (
-    <Dialog
-      open
-      onOpenChange={(v) => !v && onClose()}
-      title="Cancelar reserva?"
-      description={`${occ.space.name}, ${local(occ.startAt, tz).toFormat('dd/LL')}, ${formatRange(occ.startAt, occ.endAt, tz)}${occ.booking.title ? ` — ${occ.booking.title}` : ''}`}
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose}>
-            Manter
-          </Button>
-          {isSeries && occ.booking.groupId ? (
-            <Button variant="destructive" loading={series.isPending && series.variables?.wholeGroup} onClick={() => series.mutate({ o: occ, wholeGroup: true })}>
-              Todos os dias, daqui em diante
-            </Button>
-          ) : null}
-          {isSeries ? (
-            <Button variant="destructive" loading={series.isPending && !series.variables?.wholeGroup} onClick={() => series.mutate({ o: occ })}>
-              {occ.booking.groupId ? 'Este dia da semana em diante' : 'Esta e as próximas'}
-            </Button>
-          ) : null}
-          <Button variant="destructive" loading={one.isPending} onClick={() => one.mutate(occ.id)}>
-            {isSeries ? 'Só esta data' : 'Cancelar reserva'}
-          </Button>
-        </>
-      }
-    >
-      <p className="text-sm text-muted-foreground">
-        {isSeries ? 'Esta reserva faz parte de uma série semanal. Escolha o que cancelar.' : 'O horário fica livre para novas reservas.'}
-      </p>
-    </Dialog>
   );
 }

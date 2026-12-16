@@ -27,8 +27,11 @@ import {
 /** Reserva de residente segue as regras do workspace: só muda antes de começar e sem check-in. */
 export const canEdit = (o: Occurrence) => !o.booking.contractId || (!o.checkedInAt && new Date(o.startAt) > new Date());
 
+export type EditScope = 'one' | 'series';
+
 interface BookingEditProps {
   occ: Occurrence;
+  initialScope?: EditScope;
   spaces: Space[];
   timezone: string;
   onClose: () => void;
@@ -64,7 +67,7 @@ function LockedBooking({ occ, timezone, onClose, onCancelBooking }: BookingEditP
       <p className="text-sm">
         {occ.checkedInAt ? 'O check-in já foi feito' : 'Esta reserva já começou ou já passou'}, então o dia e o horário não mudam mais: as horas já saíram do saldo do contrato.
       </p>
-      {occ.booking.recurrenceRule ? <p className="mt-2 text-sm text-muted-foreground">Para mudar as próximas datas da série, abra cada uma delas na agenda.</p> : null}
+      {occ.booking.recurrenceRule ? <p className="mt-2 text-sm text-muted-foreground">Para mudar as próximas datas da série, abra a próxima delas na agenda.</p> : null}
     </Dialog>
   );
 }
@@ -73,7 +76,7 @@ function LockedBooking({ occ, timezone, onClose, onCancelBooking }: BookingEditP
  * Editar reserva: dia, horário e sala (desta data ou, na série, desta em diante) e os dados da
  * reserva inteira (atividade, responsável, valores, lembrete). Só o que mudou vai para a api.
  */
-function BookingEditForm({ occ, spaces, timezone, onClose, onCancelBooking }: BookingEditProps) {
+function BookingEditForm({ occ, initialScope = 'one', spaces, timezone, onClose, onCancelBooking }: BookingEditProps) {
   const qc = useQueryClient();
   const { booking } = occ;
   const ofResident = !!booking.contractId;
@@ -88,9 +91,9 @@ function BookingEditForm({ occ, spaces, timezone, onClose, onCancelBooking }: Bo
     notifyHour: !!booking.notifyOneHourBefore,
   };
   // A série só muda daqui para a frente; uma data já alterada sozinha não a acompanha mais.
-  const maySeries = isSeries && !ofResident && !occ.isException && new Date(occ.startAt) > new Date();
+  const maySeries = isSeries && !occ.isException && new Date(occ.startAt) > new Date();
 
-  const [scope, setScope] = useState<'one' | 'series'>('one');
+  const [scope, setScope] = useState<EditScope>(initialScope);
   const [spaceId, setSpaceId] = useState(occ.spaceId);
   const [date, setDate] = useState(initial.date);
   const [start, setStart] = useState(initial.start);
@@ -177,6 +180,7 @@ function BookingEditForm({ occ, spaces, timezone, onClose, onCancelBooking }: Bo
       setError(null);
     };
 
+  const scopeLabel = ofResident ? 'Mudar horário de' : 'Mudar horário e sala de';
   const formId = 'booking-edit-form';
   return (
     <Dialog
@@ -210,8 +214,8 @@ function BookingEditForm({ occ, spaces, timezone, onClose, onCancelBooking }: Bo
         <div className="grid min-w-0 content-start gap-4 sm:grid-cols-2">
           {maySeries ? (
             <fieldset className="sm:col-span-2">
-              <legend className="mb-1.5 text-sm font-medium">Mudar horário e sala de</legend>
-              <div role="radiogroup" aria-label="Mudar horário e sala de" className="grid grid-cols-2 gap-1 rounded-md border bg-card p-1">
+              <legend className="mb-1.5 text-sm font-medium">{scopeLabel}</legend>
+              <div role="radiogroup" aria-label={scopeLabel} className="grid grid-cols-2 gap-1 rounded-md border bg-card p-1">
                 {(
                   [
                     ['one', 'Só esta data'],
@@ -257,7 +261,7 @@ function BookingEditForm({ occ, spaces, timezone, onClose, onCancelBooking }: Bo
           {ofResident ? (
             <p className="rounded-md bg-muted px-4 py-3 text-sm text-muted-foreground sm:col-span-2">
               Reserva de residente: usa o saldo de horas do contrato e muda dentro do mês atual, em horas cheias ou meias (mínimo 1h). Sala e responsável vêm do contrato. O
-              residente recebe o convite atualizado por e-mail.{isSeries ? ' Só esta data muda.' : ''}
+              residente recebe o convite atualizado{wholeSeries ? ' de cada data' : ''} por e-mail.
             </p>
           ) : (
             <Field label="Sala" className="sm:col-span-2">

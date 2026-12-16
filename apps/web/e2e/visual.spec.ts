@@ -886,6 +886,11 @@ async function mockApi(page: Page, opts: { authed?: boolean; data?: DataMode; ro
       const to = new Date(url.searchParams.get('to')!);
       return respond(empty ? [] : BOOKINGS.filter((b) => new Date(b.startAt) >= from && new Date(b.startAt) < to));
     }
+    // Próxima data da série "Ensaio" do residente (contrato de horas).
+    if (path === '/bookings/b1/next') {
+      const next = occ('o90', 1, '09', '19:00', '21:00', 'Coletivo Lume', 'Coletivo Lume', true);
+      return respond({ ...next, bookingId: 'b1', booking: { ...next.booking, id: 'b1', contractId: 'ct1' } });
+    }
     if (path.startsWith('/bookings/') && method === 'PATCH') return respond(path.endsWith('/series') ? { updated: 5, skipped: [] } : {});
     if (path === '/bookings' && method === 'POST') {
       return route.fulfill({
@@ -2439,6 +2444,23 @@ test.describe('interação acessível', () => {
     await expect(dialog).toContainText('já começou ou já passou');
     await dialog.getByRole('button', { name: 'Cancelar reserva' }).click();
     await expect(page.getByRole('dialog', { name: 'Cancelar reserva?' })).toBeVisible();
+  });
+
+  test('ficha do residente: editar a programação muda a série a partir da próxima data', async ({ page }) => {
+    await mockApi(page);
+    await page.goto('/residentes/rs1');
+    await page.getByRole('button', { name: 'Editar reserva de Sala Média, 19h–21h' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Editar reserva' });
+    await expect(dialog.getByRole('radio', { name: 'Esta e as próximas' })).toHaveAttribute('aria-checked', 'true');
+    await expect(dialog.getByLabel('Sala', { exact: true })).toHaveCount(0);
+    await dialog.getByLabel('Horário', { exact: true }).fill('18:00');
+    await snap(page, 'resident-booking-edit.png');
+    const [req] = await Promise.all([
+      page.waitForRequest((r) => r.url().endsWith('/bookings/b1/series') && r.method() === 'PATCH'),
+      dialog.getByRole('button', { name: 'Salvar' }).click(),
+    ]);
+    expect(req.postDataJSON()).toEqual({ localStartTime: '18:00', localEndTime: '20:00', fromDate: '2026-11-09', onConflict: 'fail' });
+    await expect(page.getByText('5 data(s) alterada(s).')).toBeVisible();
   });
 
   test('editar série: horário e sala desta data em diante', async ({ page }) => {
