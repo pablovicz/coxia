@@ -886,6 +886,7 @@ async function mockApi(page: Page, opts: { authed?: boolean; data?: DataMode; ro
       const to = new Date(url.searchParams.get('to')!);
       return respond(empty ? [] : BOOKINGS.filter((b) => new Date(b.startAt) >= from && new Date(b.startAt) < to));
     }
+    if (path.startsWith('/bookings/') && method === 'PATCH') return respond(path.endsWith('/series') ? { updated: 5, skipped: [] } : {});
     if (path === '/bookings' && method === 'POST') {
       return route.fulfill({
         status: 409,
@@ -1073,9 +1074,11 @@ test.describe('golden visual', () => {
     await mockApi(page);
     await page.goto('/agenda');
     const desktop = (page.viewportSize()?.width ?? 0) >= 1024;
-    // Desktop: o chip da semana abre o diálogo. Celular: botão "Cancelar" no cartão do dia.
-    if (desktop) await page.getByRole('button', { name: /Teatro/ }).click();
-    else await page.getByRole('listitem').filter({ hasText: 'Teatro' }).getByRole('button', { name: 'Cancelar' }).click();
+    // Desktop: o chip da semana abre a edição, que leva ao cancelamento. Celular: botão "Cancelar" no cartão do dia.
+    if (desktop) {
+      await page.getByRole('button', { name: /Teatro/ }).click();
+      await page.getByRole('dialog', { name: 'Editar reserva' }).getByRole('button', { name: 'Cancelar reserva' }).click();
+    } else await page.getByRole('listitem').filter({ hasText: 'Teatro' }).getByRole('button', { name: 'Cancelar' }).click();
     await expect(page.getByRole('dialog', { name: 'Cancelar reserva?' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Esta e as próximas' })).toBeVisible();
     await snap(page, 'agenda-cancel-series.png');
@@ -1447,6 +1450,7 @@ test.describe('interação acessível', () => {
     await expect(page.getByRole('button', { name: 'Nova conta' })).toHaveCount(0);
     await page.goto('/agenda');
     await expect(page.getByRole('button', { name: 'Nova reserva' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Editar' })).toHaveCount(0);
   });
 
   test('aprovar sugestão envia a decisão para a API', async ({ page }) => {
@@ -2375,6 +2379,63 @@ test.describe('interação acessível', () => {
       dialog.getByRole('button', { name: 'Reservar' }).click(),
     ]);
     expect(req.postDataJSON().weekly).toEqual({ startsOn: '2027-01-04', until: null, slots: [{ weekday: 1, start: '14:00', end: '16:00' }] });
+  });
+
+  /** Abre a edição: no desktop, pelo chip da semana; no celular, pelo botão do cartão. */
+  async function openEdit(page: Page, title: string) {
+    await page.goto('/agenda');
+    if ((page.viewportSize()?.width ?? 0) >= 1024) await page.getByRole('button', { name: new RegExp(title) }).click();
+    else await page.getByRole('listitem').filter({ hasText: title }).getByRole('button', { name: 'Editar' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Editar reserva' });
+    await expect(dialog).toBeVisible();
+    return dialog;
+  }
+
+  test('editar reserva: envia só o que mudou', async ({ page }) => {
+    await mockApi(page);
+    const dialog = await openEdit(page, 'Ensaio geral');
+    await expect(dialog.getByLabel('Data')).toHaveValue('2026-11-06');
+    await expect(dialog.getByLabel('Horário', { exact: true })).toHaveValue('09:00');
+    await expect(dialog.getByRole('button', { name: 'Salvar' })).toBeDisabled();
+    await dialog.getByLabel('Data').fill('2026-11-09');
+    await dialog.getByLabel('Duração').selectOption({ label: '2h' });
+    await dialog.getByLabel('Atividade').fill('Ensaio aberto');
+    const [req] = await Promise.all([
+      page.waitForRequest((r) => r.url().endsWith('/bookings/occurrences/o4') && r.method() === 'PATCH'),
+      dialog.getByRole('button', { name: 'Salvar' }).click(),
+    ]);
+    expect(req.postDataJSON()).toEqual({ startAt: '2026-11-09T09:00:00-03:00', endAt: '2026-11-09T11:00:00-03:00', details: { title: 'Ensaio aberto' } });
+    await expect(page.getByText('Reserva atualizada.')).toBeVisible();
+    await expect(dialog).toBeHidden();
+  });
+
+  test('editar série: horário e sala desta data em diante', async ({ page }) => {
+    await mockApi(page);
+    const dialog = await openEdit(page, 'Teatro');
+    await dialog.getByRole('radio', { name: 'Esta e as próximas' }).click();
+    await expect(dialog.getByLabel('Data')).toHaveCount(0);
+    await dialog.getByLabel('Horário', { exact: true }).fill('18:00');
+    await dialog.getByLabel('Sala', { exact: true }).selectOption({ label: 'Sala Grande' });
+    await snap(page, 'booking-edit-series.png');
+    const [req] = await Promise.all([
+      page.waitForRequest((r) => r.url().endsWith('/bookings/b-o6/series') && r.method() === 'PATCH'),
+      dialog.getByRole('button', { name: 'Salvar' }).click(),
+    ]);
+    expect(req.postDataJSON()).toEqual({ spaceId: 's1', localStartTime: '18:00', localEndTime: '20:30', fromDate: '2026-11-06', onConflict: 'fail' });
+  });
+
+  test('editar série: mudar só o responsável não mexe nos horários', async ({ page }) => {
+    await mockApi(page);
+    const dialog = await openEdit(page, 'Teatro');
+    await dialog.getByRole('radio', { name: 'Esta e as próximas' }).click();
+    await dialog.getByRole('button', { name: 'Trocar' }).click();
+    await dialog.getByLabel('Buscar contato').fill('carla');
+    await dialog.getByRole('button', { name: /Carla \(iluminação\)/ }).click();
+    const [req] = await Promise.all([
+      page.waitForRequest((r) => r.url().endsWith('/bookings/occurrences/o6') && r.method() === 'PATCH'),
+      dialog.getByRole('button', { name: 'Salvar' }).click(),
+    ]);
+    expect(req.postDataJSON()).toEqual({ details: { contactId: 'k2' } });
   });
 
   test('reserva sem responsável não é enviada', async ({ page }) => {

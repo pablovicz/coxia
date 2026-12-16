@@ -4,14 +4,15 @@ import { Field } from '@coxia/ui/components/ui/field';
 import { Input, Skeleton, Textarea } from '@coxia/ui/components/ui/input';
 import { formatRange, local } from '@coxia/ui/lib/format';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Repeat } from 'lucide-react';
+import { CalendarClock, Repeat } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { ApiBodyError, api, apiSend, hours, type Occurrence } from '@/lib/api';
 import { useTimezone } from '@/providers/auth';
 import { AttendanceBadge } from './occurrence-card';
+import { RescheduleDialog } from './reschedule-dialog';
 
-/** Uma reserva minha: nome e descrição (só eu vejo), e cancelar esta ou a série. */
+/** Uma reserva minha: nome e descrição (só eu vejo), mudar o dia ou horário, e cancelar esta ou a série. */
 export function OccurrenceDialog({ occurrenceId, onClose }: { occurrenceId: string; onClose: () => void }) {
   const tz = useTimezone();
   const qc = useQueryClient();
@@ -20,6 +21,7 @@ export function OccurrenceDialog({ occurrenceId, onClose }: { occurrenceId: stri
   const [label, setLabel] = useState('');
   const [notes, setNotes] = useState('');
   const [confirm, setConfirm] = useState(false);
+  const [rescheduling, setRescheduling] = useState(false);
   useEffect(() => {
     if (o) {
       setLabel(o.label ?? '');
@@ -41,6 +43,8 @@ export function OccurrenceDialog({ occurrenceId, onClose }: { occurrenceId: stri
     onError: fail,
   });
   const dirty = !!o && (label.trim() !== (o.label ?? '') || notes.trim() !== (o.notes ?? ''));
+
+  if (o && rescheduling) return <RescheduleDialog occurrence={o} onBack={() => setRescheduling(false)} onClose={onClose} />;
 
   return (
     <Dialog
@@ -99,6 +103,12 @@ export function OccurrenceDialog({ occurrenceId, onClose }: { occurrenceId: stri
             ) : null}
             <AttendanceBadge o={o} />
           </p>
+          {/* Com nome ou descrição por salvar, o botão espera: trocar de tela perderia o texto. */}
+          {o.canCancel ? (
+            <Button variant="outline" className="self-start" disabled={dirty} onClick={() => setRescheduling(true)}>
+              <CalendarClock aria-hidden /> Mudar dia ou horário
+            </Button>
+          ) : null}
           <Field label="Nome (opcional)" hint={o.recurring ? 'Só você vê. Vale para todas as datas desta série.' : 'Só você vê.'}>
             {(id, d) => <Input id={id} value={label} maxLength={80} aria-describedby={d} placeholder="Ex.: Ensaio da peça" onChange={(e) => setLabel(e.target.value)} />}
           </Field>

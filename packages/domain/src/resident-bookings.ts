@@ -2,7 +2,7 @@ import type { Prisma } from '@coxia/database';
 import { addDays, type IsoDate, localDateOf, localDayBoundsUtc, openCycles, type OpenCycle } from '@coxia/shared';
 import { DateTime } from 'luxon';
 import { type Interval, openIntervals, subtractIntervals } from './availability';
-import type { BookingService } from './bookings';
+import type { BookingService, UpdateOccurrenceInput } from './bookings';
 import {
   type Actor,
   audit,
@@ -131,8 +131,11 @@ export class ResidentBookingService {
     return c;
   }
 
-  /** Horários da sala do contrato: funcionamento, ocupados (sem dizer por quem) e os meus. */
-  async availability(organizationId: string, residentId: string, contractId: string, from: IsoDate, until: IsoDate, now = new Date()) {
+  /**
+   * Horários da sala do contrato: funcionamento, ocupados (sem dizer por quem) e os meus.
+   * `exceptOccurrenceId`: conta como livre o horário desta reserva minha (para remarcá-la).
+   */
+  async availability(organizationId: string, residentId: string, contractId: string, from: IsoDate, until: IsoDate, now = new Date(), opts: { exceptOccurrenceId?: string } = {}) {
     const org = await getOrganization(this.db, organizationId);
     const tz = org.timezone;
     const contract = await this.ownContract(organizationId, residentId, contractId);
@@ -141,7 +144,7 @@ export class ResidentBookingService {
     const space = await this.db.space.findUniqueOrThrow({ where: { id: contract.spaceId }, include: { availabilityRules: true } });
     const start = localDayBoundsUtc(from, tz).start;
     const end = localDayBoundsUtc(until, tz).end;
-    const [occs, blocks] = await Promise.all([
+    const [allOccs, blocks] = await Promise.all([
       this.db.bookingOccurrence.findMany({
         where: { spaceId: contract.spaceId, status: { not: 'cancelled' }, startAt: { lt: end }, endAt: { gt: start } },
         select: { id: true, startAt: true, endAt: true, booking: { select: { contractId: true, residentLabel: true, contract: { select: { residentId: true } } } } },
@@ -149,6 +152,7 @@ export class ResidentBookingService {
       }),
       this.db.spaceBlock.findMany({ where: { spaceId: contract.spaceId, startAt: { lt: end }, endAt: { gt: start } } }),
     ]);
+    const occs = allOccs.filter((o) => o.id !== opts.exceptOccurrenceId || o.booking.contract?.residentId !== residentId);
     const days: Array<{ date: IsoDate; open: Interval[]; free: Interval[] }> = [];
     for (let d = from; d <= until; d = addDays(d, 1)) {
       const open = openIntervals(space.availabilityRules, d, tz);
@@ -240,6 +244,43 @@ export class ResidentBookingService {
       now,
     );
     return { ...result, occurrences: result.occurrences.map((o) => ({ id: o.id, startAt: o.startAt, endAt: o.endAt })) };
+  }
+
+  /**
+   * Muda o dia e o horário de uma reserva que ainda não começou, com as mesmas regras de reservar.
+   * Só esta data: numa série, ela sai do padrão. O residente recebe o convite atualizado.
+   * `residentId` null = equipe alterando pelo painel.
+   */
+  async reschedule(organizationId: string, residentId: string | null, occurrenceId: string, input: UpdateOccurrenceInput, actor: Actor, now = new Date()) {
+    const occ = await this.db.bookingOccurrence.findFirst({
+      where: { id: occurrenceId, organizationId, booking: residentId ? { contract: { residentId } } : { contractId: { not: null } } },
+      select: { startAt: true, endAt: true, status: true, checkedInAt: true, booking: { select: { contract: { include: contractInclude } } } },
+    });
+    const contract = occ?.booking.contract;
+    if (!occ || !contract) throw new DomainError('not_found', 'Reserva não encontrada');
+    if (occ.status === 'cancelled') throw new DomainError('validation', 'Reserva cancelada não pode ser alterada');
+    if (occ.checkedInAt || occ.startAt <= now) {
+      throw new DomainError('validation', occ.checkedInAt ? 'Reserva com check-in feito não pode ser alterada' : 'Só dá para alterar antes do início da reserva', { code: 'cannot_edit' });
+    }
+    const tz = (await getOrganization(this.db, organizationId)).timezone;
+    const today = localDateOf(now, tz);
+    const startAt = input.startAt ?? occ.startAt;
+    const endAt = input.endAt ?? occ.endAt;
+    if (!isContractLive(contract, today)) throw new DomainError('validation', 'Este contrato não está mais vigente', { code: 'contract_closed' });
+    this.assertSlot(startAt, endAt, tz);
+    if (startAt < now) throw new DomainError('validation', 'Escolha um horário a partir de agora');
+    this.openCycleFor(contractTerms(contract), today, localDateOf(startAt, tz));
+    await this.contracts.ensureGrants(contract, tz, now);
+
+    // Sem gastar mais horas do mesmo mês, não depende do saldo (que a equipe pode ter reduzido depois).
+    const cycleOf = (d: Date) => cycleKeyOfInstant(d, { cycleDay: contract.cycleDay, timezone: tz });
+    const needsBalance = cycleOf(startAt) !== cycleOf(occ.startAt) || durationMinutes({ startAt, endAt }) > durationMinutes(occ);
+    await this.bookings.updateOccurrence(organizationId, occurrenceId, { ...input, startAt, endAt }, actor, {
+      beforeMove: async (tx) => {
+        if (needsBalance) await this.assertBalance(tx, contract.id, contract.cycleDay, tz, [{ start: startAt, end: endAt }], now, occurrenceId);
+      },
+    });
+    return this.getOwn(organizationId, contract.residentId, occurrenceId, now);
   }
 
   /** Renomeia a própria reserva (vale para a série inteira). */
@@ -388,11 +429,14 @@ export class ResidentBookingService {
 
   // ───────────── regras ─────────────
 
-  /** Trava o contrato (reservas simultâneas do mesmo residente esperam a vez) e confere o saldo. */
-  private async assertBalance(tx: Tx, contractId: string, cycleDay: number, timezone: string, intervals: Interval[], now: Date) {
+  /**
+   * Trava o contrato (reservas simultâneas do mesmo residente esperam a vez) e confere o saldo.
+   * `replacing`: a reserva que está sendo remarcada; as horas atuais dela voltam antes da conta.
+   */
+  private async assertBalance(tx: Tx, contractId: string, cycleDay: number, timezone: string, intervals: Interval[], now: Date, replacing?: string) {
     await tx.$queryRaw`SELECT id FROM "resident_contracts" WHERE id = ${contractId} FOR UPDATE`;
     const { grants, occurrences } = await this.contracts.ledgerData(tx, contractId);
-    const res = canAfford(intervals, grants, occurrences, { cycleDay, timezone }, now);
+    const res = canAfford(intervals, grants, replacing ? occurrences.filter((o) => o.id !== replacing) : occurrences, { cycleDay, timezone }, now);
     if (!res.ok) {
       const s = res.shortfalls[0]!;
       throw new DomainError('validation', `Saldo insuficiente: a reserva precisa de ${formatMinutes(s.neededMinutes)} e o ciclo tem ${formatMinutes(s.availableMinutes)} disponíveis`, {

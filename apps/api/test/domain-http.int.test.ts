@@ -109,6 +109,29 @@ describe('reservas', () => {
     await http().post('/bookings').set(as('owner')).send({ ...body, startAt: `${day}T16:00:00-03:00`, endAt: `${day}T18:00:00-03:00` }).expect(201);
   });
 
+  it('editar: staff muda horário e dados; viewer não; conflito → 409; responsável sem telefone → 400', async () => {
+    const day2 = `${year}-04-21`;
+    const create = (start: string, end: string) =>
+      http()
+        .post('/bookings')
+        .set(as('staff'))
+        .send({ spaceId, startAt: `${day2}T${start}:00-03:00`, endAt: `${day2}T${end}:00-03:00`, title: 'Ensaio', responsibleName: 'Micaela', responsiblePhone: '11987654321' })
+        .expect(201);
+    const id = (await create('09:00', '10:00')).body.occurrences[0].id as string;
+    await create('14:00', '16:00');
+    const url = `/bookings/occurrences/${id}`;
+    await http().patch(url).set(as('viewer')).send({ details: { title: 'X' } }).expect(403);
+    const res = await http()
+      .patch(url)
+      .set(as('staff'))
+      .send({ startAt: `${day2}T11:00:00-03:00`, endAt: `${day2}T13:00:00-03:00`, details: { title: 'Ensaio geral', periodRateCents: 30000 } })
+      .expect(200);
+    expect(new Date(res.body.startAt).toISOString()).toBe(new Date(`${day2}T11:00:00-03:00`).toISOString());
+    expect(res.body.booking).toMatchObject({ title: 'Ensaio geral', periodRateCents: 30000, responsibleName: 'Micaela' });
+    await http().patch(url).set(as('staff')).send({ startAt: `${day2}T13:00:00-03:00`, endAt: `${day2}T15:00:00-03:00` }).expect(409);
+    await http().patch(url).set(as('staff')).send({ details: { responsibleName: 'Só o nome' } }).expect(400);
+  });
+
   it('validação: datas sem fuso e intervalo invertido', async () => {
     await http().post('/bookings').set(as('owner')).send({ spaceId, startAt: `${day}T10:00:00`, endAt: `${day}T11:00:00` }).expect(400);
     await http()

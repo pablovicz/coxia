@@ -107,6 +107,7 @@ export interface Occurrence {
     hourlyRateCents?: number | null;
     periodRateCents?: number | null;
     groupId?: string | null;
+    notifyOneHourBefore?: boolean;
     notes: string | null;
     recurrenceRule: string | null;
     /** Reserva de residente: consome as horas deste contrato. */

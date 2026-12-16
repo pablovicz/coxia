@@ -5,6 +5,7 @@ import {
   BookingService,
   CalendarService,
   FinanceService,
+  ResidentBookingService,
   ResidentService,
   competenceOf,
   ContactService,
@@ -238,7 +239,10 @@ export class ContactsController {
 
 @Controller()
 export class BookingsController {
-  constructor(private readonly bookings: BookingService) {}
+  constructor(
+    private readonly bookings: BookingService,
+    private readonly residentBookings: ResidentBookingService,
+  ) {}
 
   @Get('bookings')
   list(@CurrentUser() user: AuthUser, @Query(v(rangeQuery)) q: z.infer<typeof rangeQuery>) {
@@ -258,7 +262,13 @@ export class BookingsController {
 
   @Roles('owner', 'admin', 'staff')
   @Patch('bookings/occurrences/:id')
-  updateOccurrence(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(v(updateOccurrenceSchema)) body: z.infer<typeof updateOccurrenceSchema>) {
+  async updateOccurrence(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body(v(updateOccurrenceSchema)) body: z.infer<typeof updateOccurrenceSchema>) {
+    // Reserva de residente: mesmas regras do workspace (saldo, mês aberto, blocos de 30 min).
+    const { booking } = await this.bookings.getOccurrence(user.organizationId, id);
+    if (booking.contractId) {
+      await this.residentBookings.reschedule(user.organizationId, null, id, body, webActor(user));
+      return this.bookings.getOccurrence(user.organizationId, id);
+    }
     return this.bookings.updateOccurrence(user.organizationId, id, body, webActor(user));
   }
 

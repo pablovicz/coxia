@@ -15,8 +15,15 @@ import { formatBRL, formatDayTitle, formatPhone, formatRange, formatShortDay, lo
 import { ROOM_STATUS, RoomIcon, roomStyle } from '@coxia/ui/lib/rooms';
 import { cn } from '@coxia/ui/lib/utils';
 import { useAuth, useCheckInEnabled } from '@/providers/auth-provider';
+import { BookingEditForm, canEdit } from './booking-edit-form';
 import { BookingForm } from './booking-form';
 import { AGENDA_VIEWS, type AgendaView, isAgendaView, monthGrid, monthsOf, periodOf, shiftPeriod, WEEKDAY_HEADERS } from '@coxia/ui/calendar/calendar';
+
+/** O que quem pode reservar faz com uma reserva já marcada. */
+interface OccurrenceActions {
+  edit: (o: Occurrence) => void;
+  cancel: (o: Occurrence) => void;
+}
 
 function useIsDesktop() {
   const query = '(min-width: 1024px)';
@@ -61,6 +68,7 @@ export function AgendaPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [room, setRoom] = useState<string>('all');
   const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<Occurrence | null>(null);
   const [cancelling, setCancelling] = useState<Occurrence | null>(null);
 
   const period = periodOf(view, date);
@@ -91,7 +99,7 @@ export function AgendaPage() {
 
   const bookable = (spaces.data ?? []).filter(isBookable);
   const mayBook = canBook(session?.user.role);
-  const onCancel = mayBook ? (o: Occurrence) => setCancelling(o) : undefined;
+  const actions: OccurrenceActions | undefined = mayBook ? { edit: setEditing, cancel: setCancelling } : undefined;
 
   const setView = (v: AgendaView) => {
     setParams(v === 'semana' ? {} : { visao: v }, { replace: true });
@@ -177,7 +185,7 @@ export function AgendaPage() {
           Não foi possível carregar a agenda.
         </p>
       ) : view === 'semana' ? (
-        <WeekView start={period.start} today={today} tz={tz} desktop={desktop} dayOf={dayOf} onCancel={onCancel} empty={visible.length === 0} />
+        <WeekView start={period.start} today={today} tz={tz} desktop={desktop} dayOf={dayOf} actions={actions} empty={visible.length === 0} />
       ) : (
         <>
           {view === 'mes' ? (
@@ -186,7 +194,7 @@ export function AgendaPage() {
             <MultiMonthView view={view} date={period.start} today={today} focus={focusDay} dayOf={dayOf} onPick={setSelected} />
           )}
           <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px] [&>*]:min-w-0">
-            <DayPanel day={focusDay} tz={tz} items={focusDay ? dayOf(focusDay) : []} onCancel={onCancel} onOpenWeek={openWeek} />
+            <DayPanel day={focusDay} tz={tz} items={focusDay ? dayOf(focusDay) : []} actions={actions} onOpenWeek={openWeek} />
             <RoomUsage spaces={(spaces.data ?? []).filter((s) => room === 'all' || s.id === room)} occurrences={visible} />
           </div>
         </>
@@ -195,6 +203,18 @@ export function AgendaPage() {
       {/* Montagem condicional: o formulário sempre abre limpo e o Radix devolve o foco ao botão ao fechar. */}
       {formOpen && bookable.length ? (
         <BookingForm open onOpenChange={setFormOpen} spaces={bookable} timezone={tz} defaultDate={focusDay ?? (inPeriod(today) ? today : period.start)} />
+      ) : null}
+      {editing && spaces.data ? (
+        <BookingEditForm
+          occ={editing}
+          spaces={spaces.data}
+          timezone={tz}
+          onClose={() => setEditing(null)}
+          onCancelBooking={() => {
+            setCancelling(editing);
+            setEditing(null);
+          }}
+        />
       ) : null}
       <CancelDialog occ={cancelling} tz={tz} onClose={() => setCancelling(null)} />
     </>
@@ -246,7 +266,7 @@ function WeekView({
   tz,
   desktop,
   dayOf,
-  onCancel,
+  actions,
   empty,
 }: {
   start: string;
@@ -254,7 +274,7 @@ function WeekView({
   tz: string;
   desktop: boolean;
   dayOf: (d: string) => Occurrence[];
-  onCancel?: (o: Occurrence) => void;
+  actions?: OccurrenceActions;
   empty: boolean;
 }) {
   const days = Array.from({ length: 7 }, (_, i) => DateTime.fromISO(start).plus({ days: i }).toISODate()!);
@@ -266,7 +286,7 @@ function WeekView({
             <h3 className={cn('mb-2 px-1 text-sm font-semibold capitalize', d === today && 'text-primary')}>{formatShortDay(d)}</h3>
             <div className="flex flex-col gap-1.5">
               {dayOf(d).map((o) => (
-                <OccurrenceChip key={o.id} occ={o} tz={tz} onCancel={onCancel ? () => onCancel(o) : undefined} />
+                <OccurrenceChip key={o.id} occ={o} tz={tz} actions={actions} />
               ))}
             </div>
           </section>
@@ -295,7 +315,7 @@ function WeekView({
             <ul className="flex flex-col gap-2">
               {dayOf(d).map((o) => (
                 <li key={o.id}>
-                  <ReservationCard occ={o} tz={tz} onCancel={onCancel ? () => onCancel(o) : undefined} />
+                  <ReservationCard occ={o} tz={tz} actions={actions} />
                 </li>
               ))}
             </ul>
@@ -462,13 +482,13 @@ function DayPanel({
   day,
   tz,
   items,
-  onCancel,
+  actions,
   onOpenWeek,
 }: {
   day: string | null;
   tz: string;
   items: Occurrence[];
-  onCancel?: (o: Occurrence) => void;
+  actions?: OccurrenceActions;
   onOpenWeek: (d: string) => void;
 }) {
   if (!day) {
@@ -490,7 +510,7 @@ function DayPanel({
         <ul className="flex flex-col gap-2">
           {items.map((o) => (
             <li key={o.id}>
-              <ReservationCard occ={o} tz={tz} onCancel={onCancel ? () => onCancel(o) : undefined} />
+              <ReservationCard occ={o} tz={tz} actions={actions} />
             </li>
           ))}
         </ul>
@@ -529,7 +549,7 @@ function RoomUsage({ spaces, occurrences }: { spaces: Space[]; occurrences: Occu
 
 // ───────────── reserva ─────────────
 
-function ReservationCard({ occ, tz, onCancel }: { occ: Occurrence; tz: string; onCancel?: () => void }) {
+function ReservationCard({ occ, tz, actions }: { occ: Occurrence; tz: string; actions?: OccurrenceActions }) {
   const minutes = Math.round((new Date(occ.endAt).getTime() - new Date(occ.startAt).getTime()) / 60_000);
   const price = rentalPriceCents(minutes, occ.booking.hourlyRateCents, occ.booking.periodRateCents);
   return (
@@ -562,10 +582,15 @@ function ReservationCard({ occ, tz, onCancel }: { occ: Occurrence; tz: string; o
           <AttendanceBadges occ={occ} tz={tz} />
         </div>
       </div>
-      {onCancel ? (
+      {actions ? (
         <div className="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center">
           <StaffCheckIn occ={occ} />
-          <Button variant="ghost" size="sm" onClick={onCancel}>
+          {canEdit(occ) ? (
+            <Button variant="outline" size="sm" onClick={() => actions.edit(occ)}>
+              Editar
+            </Button>
+          ) : null}
+          <Button variant="ghost" size="sm" onClick={() => actions.cancel(occ)}>
             Cancelar
           </Button>
         </div>
@@ -614,13 +639,15 @@ function StaffCheckIn({ occ }: { occ: Occurrence }) {
   );
 }
 
-function OccurrenceChip({ occ, tz, onCancel }: { occ: Occurrence; tz: string; onCancel?: () => void }) {
+/** Na semana do desktop, a reserva inteira é o botão: abre a edição (que também cancela). */
+function OccurrenceChip({ occ, tz, actions }: { occ: Occurrence; tz: string; actions?: OccurrenceActions }) {
+  const editable = canEdit(occ);
   return (
     <button
       type="button"
-      onClick={onCancel}
-      disabled={!onCancel}
-      title={onCancel ? 'Ver opções' : undefined}
+      onClick={() => (editable ? actions?.edit(occ) : actions?.cancel(occ))}
+      disabled={!actions}
+      title={actions ? (editable ? 'Editar ou cancelar' : 'Cancelar') : undefined}
       style={roomStyle(occ.space.color)}
       className="room-bar room-soft min-w-0 rounded-md px-2 py-1.5 text-left text-xs enabled:hover:brightness-95 dark:enabled:hover:brightness-110"
     >

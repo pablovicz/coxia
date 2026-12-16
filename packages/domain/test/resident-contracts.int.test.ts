@@ -214,6 +214,41 @@ describe('reservas do residente', () => {
     expect(cancel!.payload).toMatchObject({ method: 'CANCEL', sequence: 1 });
   });
 
+  it('remarcar: mesmas regras de reservar, saldo já contando as horas atuais, convite atualizado', async () => {
+    const r = await residentBookings.book(orgId, lumeId, { contractId, startAt: at('2026-11-24T10:00'), endAt: at('2026-11-24T12:00') }, lume, NOW);
+    const id = r.occurrences[0]!.id;
+    // 4h livres + as 2h desta reserva: dá para chegar a 6h, não a 6h30.
+    await expectDomainError(
+      residentBookings.reschedule(orgId, lumeId, id, { startAt: at('2026-11-26T08:00'), endAt: at('2026-11-26T14:30') }, lume, NOW),
+      'validation',
+      'insufficient_hours',
+    );
+    const moved = await residentBookings.reschedule(orgId, lumeId, id, { startAt: at('2026-11-26T08:00'), endAt: at('2026-11-26T14:00') }, lume, NOW);
+    expect(moved).toMatchObject({ startAt: at('2026-11-26T08:00'), minutes: 360 });
+    expect((await contracts.balance(orgId, contractId, NOW)).cycles[0]!.availableMinutes).toBe(0);
+    const mail = await db.notificationDelivery.findFirst({ where: { idempotencyKey: `booking_request:${id}:1` } });
+    expect(mail!.payload).toMatchObject({ method: 'REQUEST', sequence: 1, startAt: at('2026-11-26T08:00').toISOString() });
+
+    // Sem saldo sobrando, trocar de horário com a mesma duração continua possível (equipe ou residente).
+    await residentBookings.reschedule(orgId, null, id, { startAt: at('2026-11-26T09:00'), endAt: at('2026-11-26T15:00') }, staff, NOW);
+
+    await expectDomainError(residentBookings.reschedule(orgId, xpoId, id, { startAt: at('2026-11-26T09:00'), endAt: at('2026-11-26T10:00') }, xpo, NOW), 'not_found');
+    await expectDomainError(residentBookings.reschedule(orgId, lumeId, id, { startAt: at('2026-11-23T15:00'), endAt: at('2026-11-23T17:00') }, lume, NOW), 'conflict');
+    await expectDomainError(residentBookings.reschedule(orgId, lumeId, id, { startAt: at('2026-12-02T10:00'), endAt: at('2026-12-02T12:00') }, lume, NOW), 'validation', 'cycle_closed');
+    await expectDomainError(residentBookings.reschedule(orgId, lumeId, id, { startAt: at('2026-11-27T10:00'), endAt: at('2026-11-27T12:00') }, lume, at('2026-11-26T09:30')), 'validation', 'cannot_edit');
+    await expectDomainError(residentBookings.reschedule(orgId, null, id, { details: { title: 'Outro nome' } }, staff, NOW), 'validation');
+    await expectDomainError(residentBookings.reschedule(orgId, null, id, { spaceId: otherSpaceId }, staff, NOW), 'validation');
+
+    // Para remarcar, o horário da própria reserva aparece como livre (só para quem é dono dela).
+    const free = async (resident: string, contract: string) =>
+      (await residentBookings.availability(orgId, resident, contract, '2026-11-26', '2026-11-26', NOW, { exceptOccurrenceId: id })).days[0]!.free;
+    expect(await free(lumeId, contractId)).toEqual([{ start: at('2026-11-26T08:00'), end: at('2026-11-26T22:00') }]);
+    expect(await free(xpoId, xpoContractId)).toHaveLength(2);
+
+    await residentBookings.cancelOccurrence(orgId, lumeId, id, lume, NOW);
+    expect((await contracts.balance(orgId, contractId, NOW)).cycles[0]!.availableMinutes).toBe(360);
+  });
+
   it('semanal até o fim do ciclo, pulando conflitos', async () => {
     // XPO tem 1h sobrando no ciclo: libera mais horas por ajuste
     await contracts.adjust(orgId, xpoContractId, { minutes: 240, note: 'Cortesia' }, staff, NOW);

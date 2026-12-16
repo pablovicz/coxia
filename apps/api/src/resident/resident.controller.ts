@@ -27,7 +27,8 @@ const emailSchema = z.object({ email: z.string().email().max(200), currentPasswo
 const PHOTO_MAX = 5 * 1024 * 1024;
 const PHOTO_EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 const rangeSchema = z.object({ from: isoDateTime, to: isoDateTime });
-const dayRangeSchema = z.object({ from: isoDate, to: isoDate });
+const availabilityQuery = z.object({ from: isoDate, to: isoDate, except: z.string().optional() });
+const rescheduleSchema = z.object({ startAt: isoDateTime, endAt: isoDateTime });
 const cancelSeriesSchema = z.object({ fromDate: isoDate });
 const walkInSchema = z.object({ durationMinutes: z.number().int().min(30).max(24 * 60).optional() });
 
@@ -91,8 +92,8 @@ export class ResidentController {
   }
 
   @Get('contracts/:id/availability')
-  availability(@CurrentResident() r: AuthResident, @Param('id') id: string, @Query(v(dayRangeSchema)) q: z.infer<typeof dayRangeSchema>) {
-    return this.bookings.availability(r.organizationId, r.residentId, id, q.from, q.to);
+  availability(@CurrentResident() r: AuthResident, @Param('id') id: string, @Query(v(availabilityQuery)) q: z.infer<typeof availabilityQuery>) {
+    return this.bookings.availability(r.organizationId, r.residentId, id, q.from, q.to, new Date(), { exceptOccurrenceId: q.except });
   }
 
   @Get('bookings')
@@ -114,6 +115,11 @@ export class ResidentController {
   @Patch('bookings/:bookingId')
   label(@CurrentResident() r: AuthResident, @Param('bookingId') bookingId: string, @Body(v(labelSchema)) body: z.infer<typeof labelSchema>) {
     return this.bookings.updateLabel(r.organizationId, r.residentId, bookingId, body, residentActor(r));
+  }
+
+  @Patch('bookings/occurrences/:id')
+  reschedule(@CurrentResident() r: AuthResident, @Param('id') id: string, @Body(v(rescheduleSchema)) body: z.infer<typeof rescheduleSchema>) {
+    return this.bookings.reschedule(r.organizationId, r.residentId, id, body, residentActor(r));
   }
 
   @Post('bookings/occurrences/:id/cancel')

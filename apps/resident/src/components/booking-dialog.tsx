@@ -3,7 +3,6 @@ import { Dialog } from '@coxia/ui/components/ui/dialog';
 import { Checkbox, Field, Select } from '@coxia/ui/components/ui/field';
 import { Input, Textarea } from '@coxia/ui/components/ui/input';
 import { formatDayTitle, local } from '@coxia/ui/lib/format';
-import { cn } from '@coxia/ui/lib/utils';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { useEffect, useMemo, useState } from 'react';
@@ -11,6 +10,7 @@ import { toast } from 'sonner';
 import { ApiBodyError, apiSend, brDayMonth, type Conflict, type Contract, type CycleBalance, hours, type Interval, type OpenCycle } from '@/lib/api';
 import { MIN, slotsOf, STEP } from '@coxia/ui/lib/slots';
 import { useTimezone } from '@/providers/auth';
+import { SlotPicker } from './slot-picker';
 
 /**
  * Reservar num dia da agenda: horário de início, duração, nome e descrição (só o residente vê)
@@ -106,27 +106,7 @@ export function BookingDialog({
           <h3 id="inicio" className="mb-2 text-sm font-medium">
             Início
           </h3>
-          {slots.length === 0 ? (
-            <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Sem horários livres neste dia.</p>
-          ) : (
-            <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Horário de início">
-              {slots.map((s) => {
-                const iso = s.start.toISO()!;
-                return (
-                  <button
-                    key={iso}
-                    type="button"
-                    role="radio"
-                    aria-checked={start === iso}
-                    onClick={() => (setStart(iso), setConflicts(null), setError(null))}
-                    className={cn('tabular min-h-11 rounded-md border text-sm font-medium transition-colors', start === iso ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-muted')}
-                  >
-                    {s.start.toFormat('HH:mm')}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          <SlotPicker slots={slots} value={start} onPick={(iso) => (setStart(iso), setConflicts(null), setError(null))} />
         </section>
 
         <section className="flex flex-col gap-4">

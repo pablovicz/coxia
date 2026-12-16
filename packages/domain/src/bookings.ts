@@ -118,6 +118,33 @@ export interface CreateBookingInput {
 const hhmm = (instant: Date, timezone: string) => DateTime.fromJSDate(instant, { zone: timezone }).toFormat('HH:mm');
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+/** Dados da reserva que não são "quando e onde". Campo ausente fica como está. */
+export type BookingDetailsInput = Pick<
+  CreateBookingInput,
+  'title' | 'contactId' | 'responsibleName' | 'responsiblePhone' | 'hourlyRateCents' | 'periodRateCents' | 'notifyOneHourBefore'
+>;
+
+type BookingDetailsData = Pick<
+  Prisma.BookingUncheckedUpdateManyInput,
+  'title' | 'responsibleName' | 'responsiblePhone' | 'hourlyRateCents' | 'periodRateCents' | 'notifyOneHourBefore'
+> & { contactId?: string | null };
+
+export interface UpdateOccurrenceInput {
+  startAt?: Date;
+  endAt?: Date;
+  spaceId?: string;
+  details?: BookingDetailsInput;
+}
+
+export interface UpdateSeriesInput {
+  localStartTime: string;
+  localEndTime: string;
+  fromDate: IsoDate;
+  spaceId?: string;
+  onConflict?: 'fail' | 'skip';
+  details?: BookingDetailsInput;
+}
+
 type BookingPlan = {
   intervals: Interval[];
   series: { rule: string; startsOn: IsoDate; localStart: string; localEnd: string; until: IsoDate | null; horizon: IsoDate } | null;
@@ -135,6 +162,7 @@ const occurrenceInclude = {
       periodRateCents: true,
       groupId: true,
       notes: true,
+      notifyOneHourBefore: true,
       recurrenceRule: true,
       status: true,
       contractId: true,
@@ -152,8 +180,11 @@ export class BookingService {
     private readonly events: DomainEventPublisher = NO_EVENTS,
   ) {}
 
-  /** Avisa as telas abertas (painel e workspace do residente) que estas reservas mudaram. */
-  async notifyChanged(bookingIds: string[]) {
+  /**
+   * Avisa as telas abertas (painel e workspace do residente) que estas reservas mudaram.
+   * `spaceIds`: salas afetadas além da atual da reserva (ex.: a de onde ela saiu).
+   */
+  async notifyChanged(bookingIds: string[], spaceIds: string[] = []) {
     if (!bookingIds.length) return;
     const bookings = await this.db.booking.findMany({
       where: { id: { in: bookingIds } },
@@ -167,6 +198,11 @@ export class BookingService {
       seen.add(key);
       list.push({ organizationId: b.organizationId, type: 'booking.changed', spaceId: b.spaceId, contractId: b.contractId, residentId: b.contract?.residentId ?? null });
       if (b.contractId) list.push({ organizationId: b.organizationId, type: 'hours.changed', contractId: b.contractId, residentId: b.contract?.residentId ?? null });
+    }
+    const organizationId = bookings[0]?.organizationId;
+    const covered = new Set(bookings.map((b) => b.spaceId));
+    for (const spaceId of new Set(spaceIds)) {
+      if (organizationId && !covered.has(spaceId)) list.push({ organizationId, type: 'booking.changed', spaceId });
     }
     emit(this.events, ...list);
   }
@@ -245,12 +281,7 @@ export class BookingService {
     });
     if (!space) throw new DomainError('not_found', 'Sala não encontrada');
     assertBookable(space);
-    if (input.hourlyRateCents != null && (!Number.isInteger(input.hourlyRateCents) || input.hourlyRateCents <= 0)) {
-      throw new DomainError('validation', 'Valor da hora inválido');
-    }
-    if (input.periodRateCents != null && (!Number.isInteger(input.periodRateCents) || input.periodRateCents <= 0)) {
-      throw new DomainError('validation', 'Valor do período inválido');
-    }
+    assertRates(input);
 
     const plans = input.weekly ? this.planWeekly(input.weekly, tz, now) : [this.planSingle(input, tz, now)];
     const intervals = plans.flatMap((p) => p.intervals);
@@ -321,11 +352,7 @@ export class BookingService {
           }
           bookings.push(booking);
         }
-        // Reserva recorrente faz do contato um residente da casa.
-        if (person.contactId && plans.some((p) => p.series)) {
-          await tx.contact.update({ where: { id: person.contactId }, data: { kind: 'resident' } });
-          await ensureResident(tx, organizationId, person.contactId);
-        }
+        if (person.contactId && plans.some((p) => p.series)) await this.markResident(tx, organizationId, person.contactId);
         const occurrences = await tx.bookingOccurrence.findMany({
           where: { bookingId: { in: bookings.map((b) => b.id) } },
           include: occurrenceInclude,
@@ -419,7 +446,7 @@ export class BookingService {
    * Quem vai usar a sala. Contato cadastrado (por id) ou nome + telefone digitados, que viram
    * contato (ou reaproveitam o existente pelo telefone). Sem telefone, fica só o nome.
    */
-  private async resolvePerson(organizationId: string, input: CreateBookingInput): Promise<{ contactId: string | null; name: string | null; phone: string | null }> {
+  private async resolvePerson(organizationId: string, input: Pick<CreateBookingInput, 'contactId' | 'responsibleName' | 'responsiblePhone'>): Promise<{ contactId: string | null; name: string | null; phone: string | null }> {
     if (input.contactId) {
       const c = await this.db.contact.findFirst({ where: { id: input.contactId, organizationId } });
       if (!c) throw new DomainError('not_found', 'Contato não encontrado');
@@ -509,34 +536,45 @@ export class BookingService {
 
   // ───────────── alteração ─────────────
 
-  /** Move uma ocorrência isolada (vira exceção da série). */
-  async updateOccurrence(organizationId: string, occurrenceId: string, input: { startAt: Date; endAt: Date; spaceId?: string }, actor: Actor) {
-    assertInterval(input.startAt, input.endAt);
+  /**
+   * Altera uma data: dia, horário e sala (numa série, ela vira exceção) e/ou os dados da reserva
+   * (`details`, que valem para todas as datas dela). Só o que mudou é gravado.
+   */
+  async updateOccurrence(organizationId: string, occurrenceId: string, input: UpdateOccurrenceInput, actor: Actor, opts: { beforeMove?: (tx: Tx) => Promise<void> } = {}) {
     const occ = await this.getOccurrence(organizationId, occurrenceId);
     if (occ.status === 'cancelled') throw new DomainError('validation', 'Reserva cancelada não pode ser alterada');
-    const org = await getOrganization(this.db, organizationId);
+    const startAt = input.startAt ?? occ.startAt;
+    const endAt = input.endAt ?? occ.endAt;
     const spaceId = input.spaceId ?? occ.spaceId;
-    const space = await this.db.space.findFirst({ where: { id: spaceId, organizationId, active: true }, include: { availabilityRules: true } });
-    if (!space) throw new DomainError('not_found', 'Sala não encontrada');
-    assertBookable(space);
+    assertInterval(startAt, endAt);
+    if (occ.booking.contractId && spaceId !== occ.spaceId) throw new DomainError('validation', 'A sala da reserva de residente é a do contrato');
+    const moves = startAt.getTime() !== occ.startAt.getTime() || endAt.getTime() !== occ.endAt.getTime() || spaceId !== occ.spaceId;
 
-    const conflicts = await this.findConflicts(this.db, spaceId, space.availabilityRules, [{ start: input.startAt, end: input.endAt }], org.timezone, [occurrenceId]);
-    if (conflicts.length) throw new DomainError('conflict', conflictMessage(conflicts), { conflicts });
+    if (moves) {
+      const org = await getOrganization(this.db, organizationId);
+      const space = await this.bookableSpace(organizationId, spaceId);
+      const conflicts = await this.findConflicts(this.db, spaceId, space.availabilityRules, [{ start: startAt, end: endAt }], org.timezone, [occurrenceId]);
+      if (conflicts.length) throw new DomainError('conflict', conflictMessage(conflicts), { conflicts });
+    }
+    const details = input.details ? await this.prepareDetails(organizationId, occ.booking, input.details) : null;
+    if (!moves && !details) return occ;
+
     try {
       const result = await this.db.$transaction(async (tx) => {
-        const updated = await tx.bookingOccurrence.update({
-          where: { id: occurrenceId },
-          data: { startAt: input.startAt, endAt: input.endAt, spaceId, isException: !!occ.booking.recurrenceRule },
-          include: occurrenceInclude,
-        });
-        await enqueueBookingEmails(tx, [occurrenceId], 'REQUEST', { bump: true });
-        await audit(tx, organizationId, actor, 'booking.update_occurrence', 'booking_occurrence', occurrenceId, {
-          before: { startAt: occ.startAt, endAt: occ.endAt, spaceId: occ.spaceId },
-          after: { startAt: input.startAt, endAt: input.endAt, spaceId },
-        });
-        return updated;
+        if (details) await this.applyDetails(tx, organizationId, occ.booking, details, actor);
+        if (moves) {
+          if (opts.beforeMove) await opts.beforeMove(tx);
+          await tx.bookingOccurrence.update({ where: { id: occurrenceId }, data: { startAt, endAt, spaceId, isException: !!occ.booking.recurrenceRule } });
+          if (!occ.booking.recurrenceRule && spaceId !== occ.spaceId) await tx.booking.update({ where: { id: occ.bookingId }, data: { spaceId } });
+          await enqueueBookingEmails(tx, [occurrenceId], 'REQUEST', { bump: true });
+          await audit(tx, organizationId, actor, 'booking.update_occurrence', 'booking_occurrence', occurrenceId, {
+            before: { startAt: occ.startAt, endAt: occ.endAt, spaceId: occ.spaceId },
+            after: { startAt, endAt, spaceId },
+          });
+        }
+        return tx.bookingOccurrence.findUniqueOrThrow({ where: { id: occurrenceId }, include: occurrenceInclude });
       });
-      await this.notifyChanged([occ.bookingId]);
+      await this.notifyChanged([occ.bookingId], [occ.spaceId, spaceId]);
       return result;
     } catch (err) {
       if (isBookingOverlapError(err)) throw new DomainError('conflict', 'O horário acabou de ser reservado por outra pessoa.');
@@ -545,16 +583,12 @@ export class BookingService {
   }
 
   /**
-   * Altera o horário local da série a partir de `fromDate`. Ocorrências marcadas como exceção
-   * não mudam. Com onConflict="skip", as que não couberem mantêm o horário antigo e são relatadas.
+   * Altera o horário local (e a sala) da série a partir de `fromDate`. Ocorrências marcadas como
+   * exceção não mudam. Com onConflict="skip", as que não couberem ficam como estavam e são relatadas.
+   * Série de residente não passa por aqui: cada data é conferida com o saldo do contrato.
    */
-  async updateSeries(
-    organizationId: string,
-    bookingId: string,
-    input: { localStartTime: string; localEndTime: string; fromDate: IsoDate; onConflict?: 'fail' | 'skip' },
-    actor: Actor,
-  ) {
-    if (!/^\d{2}:\d{2}$/.test(input.localStartTime) || !/^\d{2}:\d{2}$/.test(input.localEndTime) || input.localStartTime >= input.localEndTime) {
+  async updateSeries(organizationId: string, bookingId: string, input: UpdateSeriesInput, actor: Actor) {
+    if (!HHMM.test(input.localStartTime) || !HHMM.test(input.localEndTime) || input.localStartTime >= input.localEndTime) {
       throw new DomainError('validation', 'Horário inválido');
     }
     const org = await getOrganization(this.db, organizationId);
@@ -564,20 +598,25 @@ export class BookingService {
       include: { space: { include: { availabilityRules: true } } },
     });
     if (!booking?.recurrenceRule) throw new DomainError('not_found', 'Série não encontrada');
+    if (booking.contractId) throw new DomainError('validation', 'Reserva de residente: altere uma data de cada vez');
+    const spaceId = input.spaceId ?? booking.spaceId;
+    const space = spaceId === booking.spaceId ? booking.space : await this.bookableSpace(organizationId, spaceId);
 
     const from = localDayBoundsUtc(input.fromDate, tz).start;
     const targets = await this.db.bookingOccurrence.findMany({
       where: { bookingId, status: { not: 'cancelled' }, isException: false, startAt: { gte: from } },
       orderBy: { startAt: 'asc' },
     });
-    const moved = targets.map((o) => {
-      const date = localDateOf(o.startAt, tz);
-      return { id: o.id, start: zonedToUtc(date, input.localStartTime, tz), end: zonedToUtc(date, input.localEndTime, tz) };
-    });
+    const moved = targets
+      .map((o) => {
+        const date = localDateOf(o.startAt, tz);
+        return { id: o.id, before: o, start: zonedToUtc(date, input.localStartTime, tz), end: zonedToUtc(date, input.localEndTime, tz) };
+      })
+      .filter((m) => m.start.getTime() !== m.before.startAt.getTime() || m.end.getTime() !== m.before.endAt.getTime() || m.before.spaceId !== spaceId);
     const conflicts = await this.findConflicts(
       this.db,
-      booking.spaceId,
-      booking.space.availabilityRules,
+      spaceId,
+      space.availabilityRules,
       moved,
       tz,
       targets.map((t) => t.id),
@@ -587,29 +626,71 @@ export class BookingService {
     }
     const blocked = new Set(conflicts.map((c) => c.startAt.getTime()));
     const apply = moved.filter((m) => !blocked.has(m.start.getTime()));
+    const details = input.details ? await this.prepareDetails(organizationId, booking, input.details) : null;
 
     try {
       const result = await this.db.$transaction(async (tx) => {
+        if (details) await this.applyDetails(tx, organizationId, booking, details, actor);
         for (const m of apply) {
-          await tx.bookingOccurrence.update({ where: { id: m.id }, data: { startAt: m.start, endAt: m.end } });
+          await tx.bookingOccurrence.update({ where: { id: m.id }, data: { startAt: m.start, endAt: m.end, spaceId } });
         }
-        await enqueueBookingEmails(tx, apply.map((m) => m.id), 'REQUEST', { bump: true });
         await tx.booking.update({
           where: { id: bookingId },
-          data: { localStartTime: input.localStartTime, localEndTime: input.localEndTime },
+          data: { localStartTime: input.localStartTime, localEndTime: input.localEndTime, spaceId },
         });
         await audit(tx, organizationId, actor, 'booking.update_series', 'booking', bookingId, {
-          before: { localStartTime: booking.localStartTime, localEndTime: booking.localEndTime },
-          after: { ...input, updated: apply.length, skipped: conflicts.length },
+          before: { localStartTime: booking.localStartTime, localEndTime: booking.localEndTime, spaceId: booking.spaceId },
+          after: { localStartTime: input.localStartTime, localEndTime: input.localEndTime, spaceId, fromDate: input.fromDate, updated: apply.length, skipped: conflicts.length },
         });
         return { updated: apply.length, skipped: conflicts };
       });
-      await this.notifyChanged([bookingId]);
+      await this.notifyChanged([bookingId], [booking.spaceId, spaceId]);
       return result;
     } catch (err) {
       if (isBookingOverlapError(err)) throw new DomainError('conflict', 'Outra reserva ocupou um desses horários. Tente de novo.');
       throw err;
     }
+  }
+
+  private async bookableSpace(organizationId: string, spaceId: string) {
+    const space = await this.db.space.findFirst({ where: { id: spaceId, organizationId, active: true }, include: { availabilityRules: true } });
+    if (!space) throw new DomainError('not_found', 'Sala não encontrada');
+    assertBookable(space);
+    return space;
+  }
+
+  /** Valida os dados novos e resolve o responsável. Em reserva de residente, tudo vem do contrato. */
+  private async prepareDetails(organizationId: string, booking: { contractId: string | null }, input: BookingDetailsInput): Promise<BookingDetailsData> {
+    if (booking.contractId) throw new DomainError('validation', 'Atividade, responsável e valores da reserva de residente vêm do contrato');
+    assertRates(input);
+    const data: BookingDetailsData = {};
+    if (input.title !== undefined) data.title = input.title?.trim() || null;
+    if (input.hourlyRateCents !== undefined) data.hourlyRateCents = input.hourlyRateCents;
+    if (input.periodRateCents !== undefined) data.periodRateCents = input.periodRateCents;
+    if (input.notifyOneHourBefore !== undefined) data.notifyOneHourBefore = input.notifyOneHourBefore;
+    if (input.contactId || input.responsibleName?.trim() || input.responsiblePhone) {
+      const person = await this.resolvePerson(organizationId, input);
+      Object.assign(data, { contactId: person.contactId, responsibleName: person.name, responsiblePhone: person.phone });
+    }
+    return data;
+  }
+
+  /** Grava os dados na reserva inteira (todas as datas e, na semanal com horários por dia, o grupo). */
+  private async applyDetails(tx: Tx, organizationId: string, booking: { id: string; groupId: string | null; recurrenceRule: string | null }, data: BookingDetailsData, actor: Actor) {
+    const where: Prisma.BookingWhereInput = booking.groupId ? { organizationId, groupId: booking.groupId } : { id: booking.id, organizationId };
+    const before = await tx.booking.findUniqueOrThrow({
+      where: { id: booking.id },
+      select: { title: true, contactId: true, responsibleName: true, responsiblePhone: true, hourlyRateCents: true, periodRateCents: true, notifyOneHourBefore: true },
+    });
+    await tx.booking.updateMany({ where, data });
+    if (data.contactId && booking.recurrenceRule) await this.markResident(tx, organizationId, data.contactId);
+    await audit(tx, organizationId, actor, 'booking.update_details', 'booking', booking.id, { before, after: data });
+  }
+
+  /** Reserva recorrente faz do contato um residente da casa. */
+  private async markResident(tx: Tx, organizationId: string, contactId: string) {
+    await tx.contact.update({ where: { id: contactId }, data: { kind: 'resident' } });
+    await ensureResident(tx, organizationId, contactId);
   }
 
   /** Job diário: materializa ocorrências de séries sem fim até o horizonte. Conflitos são pulados e relatados. */
@@ -720,6 +801,12 @@ export class BookingService {
     }
     return out;
   }
+}
+
+function assertRates(input: { hourlyRateCents?: number | null; periodRateCents?: number | null }) {
+  const invalid = (cents?: number | null) => cents != null && (!Number.isInteger(cents) || cents <= 0);
+  if (invalid(input.hourlyRateCents)) throw new DomainError('validation', 'Valor da hora inválido');
+  if (invalid(input.periodRateCents)) throw new DomainError('validation', 'Valor do período inválido');
 }
 
 function assertInterval(start: Date, end: Date) {
