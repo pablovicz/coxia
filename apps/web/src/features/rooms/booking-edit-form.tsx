@@ -27,23 +27,53 @@ import {
 /** Reserva de residente segue as regras do workspace: só muda antes de começar e sem check-in. */
 export const canEdit = (o: Occurrence) => !o.booking.contractId || (!o.checkedInAt && new Date(o.startAt) > new Date());
 
-/**
- * Editar reserva: dia, horário e sala (desta data ou, na série, desta em diante) e os dados da
- * reserva inteira (atividade, responsável, valores, lembrete). Só o que mudou vai para a api.
- */
-export function BookingEditForm({
-  occ,
-  spaces,
-  timezone,
-  onClose,
-  onCancelBooking,
-}: {
+interface BookingEditProps {
   occ: Occurrence;
   spaces: Space[];
   timezone: string;
   onClose: () => void;
   onCancelBooking: () => void;
-}) {
+}
+
+const describe = (occ: Occurrence, tz: string) =>
+  `${occ.space.name}, ${local(occ.startAt, tz).toFormat('ccc dd/LL')}, ${formatRange(occ.startAt, occ.endAt, tz)}${occ.booking.title ? ` — ${occ.booking.title}` : ''}`;
+
+/** Abre a edição; se a reserva não pode mais mudar, diz o motivo em vez de cair no cancelamento. */
+export function BookingEditDialog(props: BookingEditProps) {
+  return canEdit(props.occ) ? <BookingEditForm {...props} /> : <LockedBooking {...props} />;
+}
+
+function LockedBooking({ occ, timezone, onClose, onCancelBooking }: BookingEditProps) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(v) => !v && onClose()}
+      title="Reserva de residente"
+      description={describe(occ, timezone)}
+      footer={
+        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <Button variant="ghost" className="text-destructive" onClick={onCancelBooking}>
+            Cancelar reserva
+          </Button>
+          <Button variant="outline" onClick={onClose}>
+            Fechar
+          </Button>
+        </div>
+      }
+    >
+      <p className="text-sm">
+        {occ.checkedInAt ? 'O check-in já foi feito' : 'Esta reserva já começou ou já passou'}, então o dia e o horário não mudam mais: as horas já saíram do saldo do contrato.
+      </p>
+      {occ.booking.recurrenceRule ? <p className="mt-2 text-sm text-muted-foreground">Para mudar as próximas datas da série, abra cada uma delas na agenda.</p> : null}
+    </Dialog>
+  );
+}
+
+/**
+ * Editar reserva: dia, horário e sala (desta data ou, na série, desta em diante) e os dados da
+ * reserva inteira (atividade, responsável, valores, lembrete). Só o que mudou vai para a api.
+ */
+function BookingEditForm({ occ, spaces, timezone, onClose, onCancelBooking }: BookingEditProps) {
   const qc = useQueryClient();
   const { booking } = occ;
   const ofResident = !!booking.contractId;
@@ -154,7 +184,7 @@ export function BookingEditForm({
       onOpenChange={(v) => !v && onClose()}
       size={ofResident ? 'default' : 'wide'}
       title="Editar reserva"
-      description={`${occ.space.name}, ${local(occ.startAt, timezone).toFormat('ccc dd/LL')}, ${formatRange(occ.startAt, occ.endAt, timezone)}${booking.title ? ` — ${booking.title}` : ''}`}
+      description={describe(occ, timezone)}
       footer={
         <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
           <Button variant="ghost" className="text-destructive" onClick={onCancelBooking}>
