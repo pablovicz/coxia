@@ -15,7 +15,7 @@ import { formatBRL, formatDayTitle, formatPhone, formatRange, formatShortDay, lo
 import { ROOM_STATUS, RoomIcon, roomStyle } from '@coxia/ui/lib/rooms';
 import { cn } from '@coxia/ui/lib/utils';
 import { useAuth, useCheckInEnabled } from '@/providers/auth-provider';
-import { BookingEditForm, canEdit } from './booking-edit-form';
+import { BookingEditDialog, canEdit } from './booking-edit-form';
 import { BookingForm } from './booking-form';
 import { AGENDA_VIEWS, type AgendaView, isAgendaView, monthGrid, monthsOf, periodOf, shiftPeriod, WEEKDAY_HEADERS } from '@coxia/ui/calendar/calendar';
 
@@ -189,7 +189,7 @@ export function AgendaPage() {
       ) : (
         <>
           {view === 'mes' ? (
-            <MonthView month={period.start} today={today} focus={focusDay} tz={tz} dayOf={dayOf} onPick={setSelected} />
+            <MonthView month={period.start} today={today} focus={focusDay} tz={tz} dayOf={dayOf} onPick={setSelected} actions={actions} />
           ) : (
             <MultiMonthView view={view} date={period.start} today={today} focus={focusDay} dayOf={dayOf} onPick={setSelected} />
           )}
@@ -205,7 +205,7 @@ export function AgendaPage() {
         <BookingForm open onOpenChange={setFormOpen} spaces={bookable} timezone={tz} defaultDate={focusDay ?? (inPeriod(today) ? today : period.start)} />
       ) : null}
       {editing && spaces.data ? (
-        <BookingEditForm
+        <BookingEditDialog
           occ={editing}
           spaces={spaces.data}
           timezone={tz}
@@ -335,6 +335,7 @@ function MonthView({
   tz,
   dayOf,
   onPick,
+  actions,
 }: {
   month: string;
   today: string;
@@ -342,6 +343,7 @@ function MonthView({
   tz: string;
   dayOf: (d: string) => Occurrence[];
   onPick: (d: string) => void;
+  actions?: OccurrenceActions;
 }) {
   const cells = monthGrid(month);
   return (
@@ -358,23 +360,27 @@ function MonthView({
           const items = inMonth ? dayOf(date) : [];
           const label = `${DateTime.fromISO(date).setLocale('pt-BR').toFormat("d 'de' LLLL")}: ${items.length ? `${items.length} reserva${items.length > 1 ? 's' : ''}` : 'livre'}`;
           return (
-            <button
+            <div
               key={date}
-              type="button"
-              disabled={!inMonth}
-              aria-label={label}
-              aria-pressed={focus === date}
-              onClick={() => onPick(date)}
               className={cn(
-                'flex min-h-14 min-w-0 flex-col items-stretch gap-1 border-b border-r p-1 text-left [&:nth-child(7n)]:border-r-0 lg:min-h-28 lg:p-1.5',
+                'relative flex min-h-14 min-w-0 flex-col items-stretch gap-1 border-b border-r p-1 text-left [&:nth-child(7n)]:border-r-0 lg:min-h-28 lg:p-1.5',
                 !inMonth && 'bg-muted/40',
                 inMonth && 'hover:bg-muted/60',
                 focus === date && 'bg-primary/8 ring-2 ring-inset ring-primary',
               )}
             >
+              {/* O dia inteiro é um botão, por baixo; as reservas, por cima, abrem a própria edição. */}
+              <button
+                type="button"
+                disabled={!inMonth}
+                aria-label={label}
+                aria-pressed={focus === date}
+                onClick={() => onPick(date)}
+                className="absolute inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+              />
               <span
                 className={cn(
-                  'tabular grid size-6 place-items-center self-start rounded-full text-xs font-semibold',
+                  'pointer-events-none relative tabular grid size-6 place-items-center self-start rounded-full text-xs font-semibold',
                   !inMonth && 'text-muted-foreground/60',
                   date === today && 'bg-primary text-primary-foreground',
                 )}
@@ -382,23 +388,31 @@ function MonthView({
                 {inMonth ? DateTime.fromISO(date).day : ''}
               </span>
               {/* Celular: um ponto por reserva, na cor da sala. */}
-              <span className="flex flex-wrap gap-0.5 lg:hidden" aria-hidden>
+              <span className="pointer-events-none relative flex flex-wrap gap-0.5 lg:hidden" aria-hidden>
                 {items.slice(0, 6).map((o) => (
                   <span key={o.id} style={roomStyle(o.space.color)} className="room-fill size-1.5 rounded-full" />
                 ))}
               </span>
               {/* Desktop: até 3 reservas por dia, cada uma na cor e com o ícone da sala. */}
-              <span className="hidden flex-col gap-0.5 lg:flex" aria-hidden>
+              <div className="pointer-events-none relative hidden flex-col gap-0.5 lg:flex">
                 {items.slice(0, 3).map((o) => (
-                  <span key={o.id} style={roomStyle(o.space.color)} className="room-soft flex min-w-0 items-center gap-1 rounded-sm px-1 py-0.5 text-[11px] leading-tight">
+                  <button
+                    key={o.id}
+                    type="button"
+                    disabled={!actions}
+                    onClick={() => actions?.edit(o)}
+                    title={actions ? 'Editar ou cancelar' : undefined}
+                    style={roomStyle(o.space.color)}
+                    className="room-soft flex min-w-0 items-center gap-1 rounded-sm px-1 py-0.5 text-left text-[11px] leading-tight enabled:pointer-events-auto enabled:hover:brightness-95 dark:enabled:hover:brightness-125"
+                  >
                     <RoomIcon icon={o.space.icon} size={11} className="room-text shrink-0" />
                     <span className="tabular shrink-0 font-semibold">{local(o.startAt, tz).toFormat('H:mm').replace(':00', 'h')}</span>
                     <span className="truncate">{o.booking.title ?? o.space.name}</span>
-                  </span>
+                  </button>
                 ))}
                 {items.length > 3 ? <span className="px-1 text-[11px] font-medium text-muted-foreground">+{items.length - 3} mais</span> : null}
-              </span>
-            </button>
+              </div>
+            </div>
           );
         })}
       </div>
@@ -641,13 +655,12 @@ function StaffCheckIn({ occ }: { occ: Occurrence }) {
 
 /** Na semana do desktop, a reserva inteira é o botão: abre a edição (que também cancela). */
 function OccurrenceChip({ occ, tz, actions }: { occ: Occurrence; tz: string; actions?: OccurrenceActions }) {
-  const editable = canEdit(occ);
   return (
     <button
       type="button"
-      onClick={() => (editable ? actions?.edit(occ) : actions?.cancel(occ))}
+      onClick={() => actions?.edit(occ)}
       disabled={!actions}
-      title={actions ? (editable ? 'Editar ou cancelar' : 'Cancelar') : undefined}
+      title={actions ? 'Editar ou cancelar' : undefined}
       style={roomStyle(occ.space.color)}
       className="room-bar room-soft min-w-0 rounded-md px-2 py-1.5 text-left text-xs enabled:hover:brightness-95 dark:enabled:hover:brightness-110"
     >

@@ -1451,6 +1451,10 @@ test.describe('interação acessível', () => {
     await page.goto('/agenda');
     await expect(page.getByRole('button', { name: 'Nova reserva' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Editar' })).toHaveCount(0);
+    if ((page.viewportSize()?.width ?? 0) >= 1024) {
+      await page.goto('/agenda?visao=mes');
+      await expect(page.getByRole('button', { name: /Ensaio geral/ })).toBeDisabled();
+    }
   });
 
   test('aprovar sugestão envia a decisão para a API', async ({ page }) => {
@@ -2407,6 +2411,34 @@ test.describe('interação acessível', () => {
     expect(req.postDataJSON()).toEqual({ startAt: '2026-11-09T09:00:00-03:00', endAt: '2026-11-09T11:00:00-03:00', details: { title: 'Ensaio aberto' } });
     await expect(page.getByText('Reserva atualizada.')).toBeVisible();
     await expect(dialog).toBeHidden();
+  });
+
+  test('agenda do mês: clicar na reserva abre a edição; no dia, só seleciona o dia', async ({ page }) => {
+    test.skip((page.viewportSize()?.width ?? 0) < 1024, 'no celular o mês mostra só pontos');
+    await mockApi(page);
+    await page.goto('/agenda?visao=mes');
+    const day = page.getByRole('button', { name: '12 de novembro: 4 reservas' });
+    await day.click({ position: { x: 100, y: 12 } });
+    await expect(day).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('button', { name: /Ensaio geral/ }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Editar reserva' });
+    await expect(dialog).toContainText('06/11, 9h–12h — Ensaio geral');
+    await page.keyboard.press('Escape');
+    await expect(day).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('reserva de residente que já passou explica por que não muda', async ({ page }) => {
+    test.skip((page.viewportSize()?.width ?? 0) < 1024, 'no celular o cartão não oferece "Editar"');
+    await mockApi(page);
+    const past = { ...BOOKINGS[0]!, booking: { ...BOOKINGS[0]!.booking, title: 'Coletivo Lume', contractId: 'ct1' } };
+    await page.route(/api\.mock\/bookings\?/, (route) => route.fulfill({ json: [past] }));
+    await page.goto('/agenda');
+    await page.getByRole('button', { name: /Coletivo Lume/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Reserva de residente' });
+    await expect(dialog).toContainText('já começou ou já passou');
+    await dialog.getByRole('button', { name: 'Cancelar reserva' }).click();
+    await expect(page.getByRole('dialog', { name: 'Cancelar reserva?' })).toBeVisible();
   });
 
   test('editar série: horário e sala desta data em diante', async ({ page }) => {
