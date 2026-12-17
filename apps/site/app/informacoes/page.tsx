@@ -22,12 +22,12 @@ const MAP_QUERY = encodeURIComponent(`${street}, ${district}, ${city} - ${state}
 const MAP_EMBED = `https://www.google.com/maps?q=${MAP_QUERY}&z=16&hl=pt-BR&output=embed`;
 const MAP_LINK = `https://www.google.com/maps/search/?api=1&query=${MAP_QUERY}`;
 
-const heading = 'text-xs font-bold uppercase tracking-widest text-kaju-rose-deep';
+const heading = 'text-xs font-bold uppercase tracking-widest text-kaju-wine';
 
 export default function InfoPage() {
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-kaju-blush px-4 py-8 text-kaju-green-deep">
-      <main className="w-full max-w-md rounded-4xl bg-kaju-cream p-6">
+    <div className="flex min-h-dvh flex-col items-center justify-center bg-kaju-blush px-6 py-8 text-kaju-green-deep">
+      <main className="w-full max-w-md">
         <h1>
           <img src="/img/kaju-marca.webp" alt="Casa Kaju" width={336} height={336} fetchPriority="high" className="mx-auto size-40 rounded-3xl" />
         </h1>
@@ -42,7 +42,7 @@ export default function InfoPage() {
               <a href={`tel:+${SITE.whatsapp}`} aria-label={`Ligar para ${PHONE_LABEL}`} className="btn btn-green px-3">
                 Ligar
               </a>
-              <CopyButton value={PHONE_LABEL} label="Copiar telefone" className="btn btn-outline px-3 text-kaju-green hover:bg-kaju-blush" />
+              <CopyButton value={PHONE_LABEL} label="Copiar telefone" className="btn btn-outline px-3 text-kaju-green hover:bg-kaju-pink" />
             </div>
           </section>
 
@@ -69,7 +69,7 @@ export default function InfoPage() {
               title={`Mapa: ${street}, ${city}`}
               loading="lazy"
               referrerPolicy="no-referrer-when-downgrade"
-              className="mt-3 block h-56 w-full rounded-2xl border-0 bg-kaju-blush"
+              className="mt-3 block h-56 w-full rounded-2xl border-0 bg-kaju-pink/40"
             />
             <a href={MAP_LINK} target="_blank" rel="noopener" className="btn btn-green mt-3 w-full">
               Abrir no Google Maps
