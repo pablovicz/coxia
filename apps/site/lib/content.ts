@@ -8,9 +8,17 @@ export const SITE = {
     'Casa Kaju: design cênico (figurino, cenografia, iluminação, adereços e bonecos), aluguel de sala de ensaio, sala de reunião, ateliê e estúdio fotográfico.',
   instagram: 'https://www.instagram.com/kaju.cena/',
   instagramHandle: '@kaju.cena',
-  whatsapp: '5541999071145',
-  whatsappLabel: '(41) 99907-1145',
+  whatsapp: '5541991185573',
+  whatsappLabel: '(41) 99118-5573',
   email: 'trupenaque@gmail.com',
+  /** Endereço do cartão online (/informacoes, aberto por QR code). */
+  address: {
+    street: 'Rua Presidente Carlos Cavalcanti, 694',
+    district: 'São Francisco',
+    city: 'Curitiba',
+    state: 'PR',
+    postalCode: '80510-040',
+  },
   /** Área da equipe (Coxia). */
   team: 'https://coxia.casakaju.com',
 } as const;
