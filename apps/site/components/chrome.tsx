@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import { SITE } from '@/lib/content';
 
 const NAV = [
@@ -115,5 +116,19 @@ export function SiteFooter() {
       </div>
       <p className="border-t border-kaju-cream/10 px-4 py-5 text-center text-xs text-kaju-cream/70">© {new Date().getFullYear()} Casa Kaju</p>
     </footer>
+  );
+}
+
+/** Moldura das páginas do site: cabeçalho, conteúdo e rodapé (o cartão /informacoes não usa). */
+export function SiteShell({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-kaju-cream focus:px-4 focus:py-2">
+        Pular para o conteúdo
+      </a>
+      <SiteHeader />
+      <main id="conteudo">{children}</main>
+      <SiteFooter />
+    </>
   );
 }
