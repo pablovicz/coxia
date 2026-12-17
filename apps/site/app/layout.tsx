@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Bricolage_Grotesque, Montserrat } from 'next/font/google';
 import type { ReactNode } from 'react';
-import { SiteFooter, SiteHeader } from '@/components/chrome';
 import { SITE } from '@/lib/content';
 import './globals.css';
 
@@ -32,14 +31,7 @@ export const viewport: Viewport = { themeColor: '#1e4b36', width: 'device-width'
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="pt-BR" className={`${montserrat.variable} ${bricolage.variable}`}>
-      <body className="min-h-dvh">
-        <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-kaju-cream focus:px-4 focus:py-2">
-          Pular para o conteúdo
-        </a>
-        <SiteHeader />
-        <main id="conteudo">{children}</main>
-        <SiteFooter />
-      </body>
+      <body className="min-h-dvh">{children}</body>
     </html>
   );
 }

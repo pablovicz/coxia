@@ -1,4 +1,5 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
+import Link from 'next/link';
 import { InstagramIcon } from '@/components/chrome';
 import { CopyButton } from '@/components/copy-button';
 import { SITE } from '@/lib/content';
@@ -11,6 +12,9 @@ export const metadata: Metadata = {
   openGraph: { url: '/informacoes', title: 'Informações · Casa Kaju' },
 };
 
+// Barra do navegador na cor do fundo da página.
+export const viewport: Viewport = { themeColor: '#f6e4e6' };
+
 const PHONE_LABEL = `+55 ${SITE.whatsappLabel.replace(/[()]/g, '')}`;
 
 const { street, district, city, state, postalCode } = SITE.address;
@@ -22,17 +26,13 @@ const heading = 'text-xs font-bold uppercase tracking-widest text-kaju-rose-deep
 
 export default function InfoPage() {
   return (
-    <section className="bg-kaju-pink bg-[url(/img/padrao-azulejo.webp)] bg-size-[680px] bg-repeat px-4 py-8 sm:px-6 sm:py-16">
-      <div className="mx-auto max-w-md overflow-hidden rounded-4xl bg-kaju-cream text-kaju-green-deep shadow-2xl ring-1 ring-black/10">
-        <div className="bg-kaju-blush px-6 py-7 text-center">
-          <h1>
-            <span className="sr-only">Casa Kaju: informações</span>
-            <img src="/img/kaju-logo.webp" alt="" width={1200} height={393} fetchPriority="high" className="mx-auto h-auto w-44" />
-          </h1>
-          <p className="mt-3 text-sm font-semibold text-kaju-green">{SITE.tagline}</p>
-        </div>
+    <div className="flex min-h-dvh flex-col items-center justify-center bg-kaju-blush px-4 py-8 text-kaju-green-deep">
+      <main className="w-full max-w-md rounded-4xl bg-kaju-cream p-6">
+        <h1>
+          <img src="/img/kaju-marca.webp" alt="Casa Kaju" width={336} height={336} fetchPriority="high" className="mx-auto size-40 rounded-3xl" />
+        </h1>
 
-        <div className="space-y-6 p-6">
+        <div className="mt-6 space-y-6">
           <section aria-labelledby="telefone-titulo">
             <h2 id="telefone-titulo" className={heading}>
               Telefone
@@ -76,7 +76,13 @@ export default function InfoPage() {
             </a>
           </section>
         </div>
-      </div>
-    </section>
+      </main>
+
+      <footer className="mt-4">
+        <Link href="/" className="btn text-kaju-green hover:underline">
+          <span aria-hidden>←</span> Voltar para o site
+        </Link>
+      </footer>
+    </div>
   );
 }

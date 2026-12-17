@@ -1,13 +1,11 @@
-import Link from 'next/link';
+import { SiteShell } from '@/components/chrome';
+import NotFound from './(site)/not-found';
 
-export default function NotFound() {
+/** Endereço que não existe: fica fora do grupo "(site)", então traz a moldura do site aqui. */
+export default function RootNotFound() {
   return (
-    <section className="bg-kaju-pink px-4 py-24 text-center text-kaju-green-deep">
-      <h1 className="font-display text-4xl font-extrabold">Página não encontrada</h1>
-      <p className="mt-3">Essa cena não está no roteiro.</p>
-      <Link href="/" className="btn btn-green mt-8">
-        Voltar para o início
-      </Link>
-    </section>
+    <SiteShell>
+      <NotFound />
+    </SiteShell>
   );
 }
